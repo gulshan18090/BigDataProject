@@ -1,0 +1,2437 @@
+{
+  "version": "1.0",
+  "description": "Comprehensive World Data Schema - Demographics, Health, Energy, Education",
+  "tableRelationships": [
+    {
+      "leftTable": "well_info",
+      "rightTable": "monthly_well_split_data",
+      "joinKeys": ["dim_well_name"],
+      "joinType": "left",
+      "description": "Master well data to monthly production"
+    },
+    {
+      "leftTable": "monthly_well_split_data",
+      "rightTable": "well_tests",
+      "joinKeys": ["dim_well_name", "date"],
+      "joinType": "left",
+      "description": "Monthly production to well tests"
+    },
+    {
+      "leftTable": "monthly_well_split_data",
+      "rightTable": "well_events",
+      "joinKeys": ["dim_well_name"],
+      "joinType": "left",
+      "description": "Events associated with wells in production"
+    }
+  ],
+  "schemas": {
+    "dropdown_filters": {
+      "name": "Dropdown Filters",
+      "description": "Master reference data for UI filters and validation",
+      "domain": "master_data",
+      "tableRole": "dimension",
+      "primaryKeys": ["id"],
+      "columns": {
+        "id": { "type": "INTEGER", "required": true, "isPrimaryKey": true },
+        "dim_field_name": { "type": "STRING" },
+        "dim_area_name": { "type": "STRING" },
+        "dim_sector_name": { "type": "STRING" },
+        "dim_facility_major_name": { "type": "STRING", "description": "platform, injection stations, pads (historical)" },
+        "dim_facility_minor_name": { "type": "STRING", "description": "platform, injection stations, pads (historical)" },
+        "dim_major_formation": { "type": "STRING", "description": "for ordering" },
+        "dim_minor_formation": { "type": "STRING", "description": "for ordering" },
+        "major_formation_id": { "type": "INTEGER", "description": "geological ordering of major formations (historical)" },
+        "minor_formation_id": { "type": "INTEGER", "description": "geological ordering of minor formations (historical)" },
+        "dim_wellbore": { "type": "STRING" },
+        "dim_well_name": { "type": "STRING" },
+        "dim_well_type": { "type": "STRING", "description": "historical" },
+        "dim_minor_status": { "type": "STRING", "description": "active / abandoned / suspended (current)" },
+        "dim_well_status": { "type": "STRING", "description": "active / abandoned / suspended (current)" },
+        "dim_completion_type": { "type": "STRING", "description": "historical" },
+        "dim_lift_method": { "type": "STRING", "description": "gas lift / natural flow / ESP .. (historical)" },
+        "dim_zone_type": { "type": "STRING", "description": "SZ, MZ01, MZ02" }
+      }
+    },
+    "monthly_well_split_data": {
+      "name": "Monthly Well Split Data",
+      "description": "Allocated monthly production data per well / sector / minor formation",
+      "domain": "production",
+      "tableRole": "fact_production",
+      "grain": "1 row per (dim_field_name, dim_area_name, dim_sector_name, dim_well_name, dim_minor_formation, date)",
+      "primaryKeys": [
+        "dim_field_name",
+        "dim_area_name",
+        "dim_sector_name",
+        "dim_well_name",
+        "dim_minor_formation",
+        "date"
+      ],
+      "foreignKeys": [
+        {
+          "columns": ["dim_well_name"],
+          "refTable": "dropdown_filters",
+          "refColumns": ["dim_well_name"],
+          "description": "Links to well master / dropdown metadata"
+        },
+        {
+          "columns": ["dim_well_name", "dim_minor_formation"],
+          "refTable": "static_map_data",
+          "refColumns": ["dim_well_name", "dim_minor_formation"],
+          "description": "Links to static geological and petrophysical properties"
+        },
+        {
+          "columns": ["dim_well_name", "dim_minor_formation"],
+          "refTable": "completion_summary",
+          "refColumns": ["dim_well_name", "dim_minor_formation"],
+          "description": "Links to completion and perforation details"
+        }
+      ],
+      "columns": {
+        "id": {
+          "type": "INTEGER",
+          "description": "Surrogate technical ID for ETL and internal joins",
+          "group": "technical",
+          "lineage": "derived",
+          "temporal": "static",
+          "nullable": true
+        },
+        "dim_field_name": {
+          "type": "STRING",
+          "description": "Field name (asset or field-level grouping of wells)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": false
+        },
+        "dim_area_name": {
+          "type": "STRING",
+          "description": "Area or sub-field within the field (e.g. block, flank, region)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": false
+        },
+        "dim_sector_name": {
+          "type": "STRING",
+          "description": "Sector or pattern within the area (often used for allocation and surveillance zoning)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": false
+        },
+        "dim_facility_major_name": {
+          "type": "STRING",
+          "description": "Major surface facility or hub (platform, injection station, pad) as of the production month",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_facility_minor_name": {
+          "type": "STRING",
+          "description": "Minor facility / sub-facility as of the production month",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_major_formation": {
+          "type": "STRING",
+          "description": "Major stratigraphic unit (formation) assigned to the production interval as of the month",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": false
+        },
+        "dim_minor_formation": {
+          "type": "STRING",
+          "description": "Minor stratigraphic unit / flow unit (sub-formation, layer) for which production is allocated",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": false
+        },
+        "dim_wellbore": {
+          "type": "STRING",
+          "description": "Wellbore identifier (in multi-lateral wells distinguishes individual laterals / bores)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_well_name": {
+          "type": "STRING",
+          "description": "Official well name used for field reporting and engineering analysis",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": false
+        },
+        "dim_well_type": {
+          "type": "STRING",
+          "description": "Well type at the time of production (producer, injector, observation, etc.)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_minor_status": {
+          "type": "STRING",
+          "description": "Status of the minor completion at month-end (active, abandoned, suspended, shut-in, etc.)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_well_status": {
+          "type": "STRING",
+          "description": "Overall well status at month-end (active, abandoned, suspended, etc.)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_completion_type": {
+          "type": "STRING",
+          "description": "Completion type at the time of production (open hole, cased & perforated, multi-stage frac, etc.)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_lift_method": {
+          "type": "STRING",
+          "description": "Artificial lift method in use during the month (natural flow, gas lift, ESP, PCP, rod pump, etc.)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_zone_type": {
+          "type": "STRING",
+          "description": "Zone or macro-zone code (e.g. SZ, MZ01, MZ02) used for surveillance zoning and allocation",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "x_wellhead": {
+          "type": "FLOAT",
+          "description": "Wellhead X coordinate (map coordinate for surface location)",
+          "group": "coordinates",
+          "unit": "m",
+          "unit_system": "projected",
+          "lineage": "master_data",
+          "temporal": "static",
+          "nullable": true
+        },
+        "y_wellhead": {
+          "type": "FLOAT",
+          "description": "Wellhead Y coordinate (map coordinate for surface location)",
+          "group": "coordinates",
+          "unit": "m",
+          "unit_system": "projected",
+          "lineage": "master_data",
+          "temporal": "static",
+          "nullable": true
+        },
+        "x_formation": {
+          "type": "FLOAT",
+          "description": "Projected X coordinate of the producing perforation / formation midpoint",
+          "group": "coordinates",
+          "unit": "m",
+          "unit_system": "projected",
+          "lineage": "derived",
+          "temporal": "static",
+          "nullable": true
+        },
+        "y_formation": {
+          "type": "FLOAT",
+          "description": "Projected Y coordinate of the producing perforation / formation midpoint",
+          "group": "coordinates",
+          "unit": "m",
+          "unit_system": "projected",
+          "lineage": "derived",
+          "temporal": "static",
+          "nullable": true
+        },
+        "date": {
+          "type": "DATE",
+          "description": "Month start date representing the production period (01-MM-YYYY)",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "date_m": {
+          "type": "INTEGER",
+          "description": "Numeric month component (1–12) extracted from date",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "date_q": {
+          "type": "INTEGER",
+          "description": "Quarter of year (1–4) extracted from date",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "date_h": {
+          "type": "INTEGER",
+          "description": "Half-year (1–2) extracted from date",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "date_y": {
+          "type": "INTEGER",
+          "description": "Calendar year extracted from date",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "uptime_hrs": {
+          "type": "FLOAT",
+          "description": "Online time of the well / completion in hours during the month",
+          "group": "production_raw",
+          "unit": "hr",
+          "lineage": "measured",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "uptime_hrs_cum": {
+          "type": "FLOAT",
+          "description": "Cumulative online time of the well / completion up to and including the month",
+          "group": "production_calc",
+          "unit": "hr",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "raw_oil_rate_avg_stbd": {
+          "type": "FLOAT",
+          "aliases": ["raw_oil_rate_avg_mstbd"],
+          "description": "Average measured oil rate over the month (stock tank barrels per day)",
+          "group": "production_raw",
+          "unit": "stb/d",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "raw_wtr_rate_avg_stbd": {
+          "type": "FLOAT",
+          "aliases": ["raw_wtr_rate_avg_mstbd"],
+          "description": "Average measured produced water rate over the month",
+          "group": "production_raw",
+          "unit": "stb/d",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "raw_gas_rate_avg_mscfd": {
+          "type": "FLOAT",
+          "aliases": ["raw_gas_rate_avg_mscfd"],
+          "description": "Average measured gas rate over the month",
+          "group": "production_raw",
+          "unit": "mscf/d",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "raw_liq_rate_avg_stbd": {
+          "type": "FLOAT",
+          "aliases": ["raw_liq_rate_avg_mstbd"],
+          "description": "Average measured total liquid rate (oil + water) over the month",
+          "group": "production_raw",
+          "unit": "stb/d",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "raw_winj_rate_avg_stbd": {
+          "type": "FLOAT",
+          "description": "Average measured water injection rate over the month",
+          "group": "production_raw",
+          "unit": "stb/d",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "raw_ginj_rate_avg_mscfd": {
+          "type": "FLOAT",
+          "description": "Average measured gas injection rate over the month",
+          "group": "production_raw",
+          "unit": "mscf/d",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "raw_oil_rate_sum_stb": {
+          "type": "FLOAT",
+          "aliases": ["raw_oil_rate_sum_mstb"],
+          "description": "Total measured oil volume for the month",
+          "group": "production_raw",
+          "unit": "stb",
+          "lineage": "measured",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "raw_wtr_rate_sum_stb": {
+          "type": "FLOAT",
+          "aliases": ["raw_wtr_rate_sum_mstb"],
+          "description": "Total measured produced water volume for the month",
+          "group": "production_raw",
+          "unit": "stb",
+          "lineage": "measured",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "raw_gas_rate_sum_mscf": {
+          "type": "FLOAT",
+          "aliases": ["raw_gas_rate_sum_mscf"],
+          "description": "Total measured gas volume for the month",
+          "group": "production_raw",
+          "unit": "mscf",
+          "lineage": "measured",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "raw_liq_rate_sum_stb": {
+          "type": "FLOAT",
+          "aliases": ["raw_liq_rate_sum_mstb"],
+          "description": "Total measured liquid volume (oil + water) for the month",
+          "group": "production_raw",
+          "unit": "stb",
+          "lineage": "measured",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "raw_winj_rate_sum_stb": {
+          "type": "FLOAT",
+          "description": "Total measured injected water volume for the month",
+          "group": "production_raw",
+          "unit": "stb",
+          "lineage": "measured",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "raw_ginj_rate_sum_mscf": {
+          "type": "FLOAT",
+          "description": "Total measured injected gas volume for the month",
+          "group": "production_raw",
+          "unit": "mscf",
+          "lineage": "measured",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "gauge_tvdss_m": {
+          "type": "FLOAT",
+          "description": "Depth of gauge below sea level (true vertical depth subsea)",
+          "group": "pvt",
+          "unit": "m",
+          "lineage": "master_data",
+          "temporal": "static",
+          "nullable": true
+        },
+        "pvt_gauge_pres_psia": {
+          "type": "FLOAT",
+          "aliases": ["pvt_pres_psia"],
+          "description": "Pressure at the PVT gauge depth used for fluid property calculations",
+          "group": "pvt",
+          "unit": "psia",
+          "lineage": "measured",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "pvt_datum_pres_psia": {
+          "type": "FLOAT",
+          "description": "Datum pressure at PVT reference depth",
+          "group": "pvt",
+          "unit": "psia",
+          "lineage": "calculated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "pvt_id": {
+          "type": "INTEGER",
+          "description": "Identifier of the PVT table or case used",
+          "group": "pvt",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "pvt_bo": {
+          "type": "FLOAT",
+          "description": "Oil formation volume factor used for conversion (reservoir to stock tank)",
+          "group": "pvt",
+          "unit": "rb/stb",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "pvt_bg": {
+          "type": "FLOAT",
+          "description": "Gas formation volume factor used for conversion",
+          "group": "pvt",
+          "unit": "rb/mscf",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "pvt_bw": {
+          "type": "FLOAT",
+          "description": "Water formation volume factor used for conversion",
+          "group": "pvt",
+          "unit": "rb/stb",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "pvt_rs_scfstb": {
+          "type": "FLOAT",
+          "description": "Solution gas-oil ratio used in volume conversion",
+          "group": "pvt",
+          "unit": "scf/stb",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "pvt_pres_data_type": {
+          "type": "STRING",
+          "description": "Source of pressure / PVT data (PTA, RFT, shut-in, interpolation, etc.)",
+          "group": "pvt",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "metadata": {
+          "type": "JSON",
+          "description": "Free-form JSON for additional tags and tracking (ETL metadata, flags, comments)",
+          "group": "metadata",
+          "lineage": "derived",
+          "temporal": "static",
+          "nullable": true
+        },
+        "alloc_oil_major_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor of oil at major formation level for this record [% of higher-level volume]",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_gas_major_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor of gas at major formation level for this record",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_wtr_major_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor of produced water at major formation level for this record",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_inj_major_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor of injected fluids at major formation level for this record",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_oil_minor_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor of oil at minor formation level for this record",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_gas_minor_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor of gas at minor formation level for this record",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_wtr_minor_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor of produced water at minor formation level for this record",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_inj_minor_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor of injected fluids at minor formation level for this record",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_sector_pct": {
+          "type": "FLOAT",
+          "description": "Allocation factor for mapping well volumes into sector-level surveillance volumes",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "alloc_area_pct": {
+          "type": "FLOAT",
+          "description": "Optional allocation factor for mapping volumes into area-level surveillance volumes",
+          "group": "allocation",
+          "unit": "fraction",
+          "lineage": "allocated",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "calc_oil_rate_avg_stbd": {
+          "type": "FLOAT",
+          "aliases": ["calc_oil_rate_avg_mstbd"],
+          "description": "Calculated stabilized oil rate using allocation and PVT corrections",
+          "group": "production_calc",
+          "unit": "stb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_wtr_rate_avg_stbd": {
+          "type": "FLOAT",
+          "aliases": ["calc_wtr_rate_avg_mstbd"],
+          "description": "Calculated stabilized water rate using allocation factors",
+          "group": "production_calc",
+          "unit": "stb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_gas_rate_avg_mscfd": {
+          "type": "FLOAT",
+          "aliases": ["calc_gas_rate_avg_mscfd"],
+          "description": "Calculated stabilized gas rate using allocation and PVT corrections",
+          "group": "production_calc",
+          "unit": "mscf/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_liq_rate_avg_stbd": {
+          "type": "FLOAT",
+          "aliases": ["calc_liq_rate_avg_mstbd"],
+          "description": "Calculated stabilized total liquid rate using allocation factors",
+          "group": "production_calc",
+          "unit": "stb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_winj_rate_avg_stbd": {
+          "type": "FLOAT",
+          "aliases": ["calc_winj_rate_avg_mstbd"],
+          "description": "Calculated stabilized water injection rate",
+          "group": "production_calc",
+          "unit": "stb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_ginj_rate_avg_mscfd": {
+          "type": "FLOAT",
+          "aliases": ["calc_ginj_rate_avg_mscfd"],
+          "description": "Calculated stabilized gas injection rate",
+          "group": "production_calc",
+          "unit": "mscf/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_oil_rate_sum_stb": {
+          "type": "FLOAT",
+          "aliases": ["calc_oil_rate_sum_mstb"],
+          "description": "Calculated allocated oil volume for the month",
+          "group": "production_calc",
+          "unit": "stb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_wtr_rate_sum_stb": {
+          "type": "FLOAT",
+          "aliases": ["calc_wtr_rate_sum_mstb"],
+          "description": "Calculated allocated water volume for the month",
+          "group": "production_calc",
+          "unit": "stb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_gas_rate_sum_mscf": {
+          "type": "FLOAT",
+          "aliases": ["calc_gas_rate_sum_mscf"],
+          "description": "Calculated allocated gas volume for the month",
+          "group": "production_calc",
+          "unit": "mscf",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_liq_rate_sum_stb": {
+          "type": "FLOAT",
+          "aliases": ["calc_liq_rate_sum_mstb"],
+          "description": "Calculated allocated total liquid volume for the month",
+          "group": "production_calc",
+          "unit": "stb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_winj_rate_sum_stb": {
+          "type": "FLOAT",
+          "aliases": ["calc_winj_rate_sum_mstb"],
+          "description": "Calculated water injection volume for the month",
+          "group": "production_calc",
+          "unit": "stb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_ginj_rate_sum_mscf": {
+          "type": "FLOAT",
+          "aliases": ["calc_ginj_rate_sum_mscf"],
+          "description": "Calculated gas injection volume for the month",
+          "group": "production_calc",
+          "unit": "mscf",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_oil_cum_stb": {
+          "type": "FLOAT",
+          "aliases": ["calc_oil_cum_mstb"],
+          "description": "Cumulative calculated allocated oil volume",
+          "group": "production_calc",
+          "unit": "stb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_wtr_cum_stb": {
+          "type": "FLOAT",
+          "aliases": ["calc_wtr_cum_mstb"],
+          "description": "Cumulative calculated allocated water volume",
+          "group": "production_calc",
+          "unit": "stb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_gas_cum_mscf": {
+          "type": "FLOAT",
+          "aliases": ["calc_gas_cum_mscf"],
+          "description": "Cumulative calculated allocated gas volume",
+          "group": "production_calc",
+          "unit": "mscf",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_liq_cum_stb": {
+          "type": "FLOAT",
+          "aliases": ["calc_liq_cum_mstb"],
+          "description": "Cumulative calculated allocated total liquid volume",
+          "group": "production_calc",
+          "unit": "stb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_oil_rate_avg_rbd": {
+          "type": "FLOAT",
+          "aliases": ["calc_oil_rate_avg_mrbd"],
+          "description": "Calculated oil rate in reservoir barrels per day",
+          "group": "production_calc",
+          "unit": "rb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_wtr_rate_avg_rbd": {
+          "type": "FLOAT",
+          "aliases": ["calc_wtr_rate_avg_mrbd"],
+          "description": "Calculated water rate in reservoir barrels per day",
+          "group": "production_calc",
+          "unit": "rb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_gas_rate_avg_rbd": {
+          "type": "FLOAT",
+          "aliases": ["calc_gas_rate_avg_mrbd"],
+          "description": "Calculated gas rate in reservoir barrel equivalent per day",
+          "group": "production_calc",
+          "unit": "rb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_liq_rate_avg_rbd": {
+          "type": "FLOAT",
+          "aliases": ["calc_liq_rate_avg_mrbd"],
+          "description": "Calculated total liquid rate in reservoir barrels per day",
+          "group": "production_calc",
+          "unit": "rb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_winj_rate_avg_rbd": {
+          "type": "FLOAT",
+          "description": "Calculated water injection rate in reservoir barrels per day",
+          "group": "production_calc",
+          "unit": "rb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_ginj_rate_avg_rbd": {
+          "type": "FLOAT",
+          "description": "Calculated gas injection rate in reservoir-barrel-equivalent per day",
+          "group": "production_calc",
+          "unit": "rb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_oil_rate_sum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_oil_rate_sum_mrb"],
+          "description": "Monthly oil volume in reservoir barrels",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_wtr_rate_sum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_wtr_rate_sum_mrb"],
+          "description": "Monthly water volume in reservoir barrels",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_gas_rate_sum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_gas_rate_sum_mrb"],
+          "description": "Monthly gas volume in reservoir-barrel equivalents",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_liq_rate_sum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_liq_rate_sum_mrb"],
+          "description": "Monthly total liquid volume in reservoir barrels",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_winj_rate_sum_rb": {
+          "type": "FLOAT",
+          "description": "Monthly injected water volume in reservoir barrels",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_ginj_rate_sum_rb": {
+          "type": "FLOAT",
+          "description": "Monthly injected gas volume in reservoir-barrel equivalents",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_oil_cum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_oil_cum_mrb"],
+          "description": "Cumulative oil volume in reservoir barrels",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_gas_cum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_gas_cum_mrb"],
+          "description": "Cumulative gas volume in reservoir-barrel equivalents",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_wtr_cum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_wtr_cum_mrb"],
+          "description": "Cumulative water volume in reservoir barrels",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_liq_cum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_liq_cum_mrb"],
+          "description": "Cumulative liquid volume in reservoir barrels",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_ginj_cum_rb": {
+          "type": "FLOAT",
+          "description": "Cumulative injected gas volume in reservoir-barrel equivalents",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_winj_cum_rb": {
+          "type": "FLOAT",
+          "description": "Cumulative injected water volume in reservoir barrels",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_offtake_rate_avg_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_offtake_rate_avg_mrb"],
+          "description": "Average offtake rate (production minus injection, reservoir barrel equivalent per day)",
+          "group": "production_calc",
+          "unit": "rb/d",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_offtake_rate_sum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_offtake_rate_sum_mrb"],
+          "description": "Monthly offtake volume (production minus injection, reservoir barrel equivalent)",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "period_sum",
+          "nullable": true
+        },
+        "calc_offtake_cum_rb": {
+          "type": "FLOAT",
+          "aliases": ["calc_offtake_cum_mrb"],
+          "description": "Cumulative offtake volume in reservoir barrel equivalents",
+          "group": "production_calc",
+          "unit": "rb",
+          "lineage": "calculated",
+          "temporal": "cumulative",
+          "nullable": true
+        },
+        "calc_dhp_avg_psia": {
+          "type": "FLOAT",
+          "description": "Calculated average downhole flowing pressure during online periods",
+          "group": "pressure_temperature",
+          "unit": "psia",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_dht_avg_degc": {
+          "type": "FLOAT",
+          "description": "Calculated average downhole flowing temperature during online periods",
+          "group": "pressure_temperature",
+          "unit": "degC",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_whp_avg_psia": {
+          "type": "FLOAT",
+          "description": "Calculated average wellhead flowing pressure during online periods",
+          "group": "pressure_temperature",
+          "unit": "psia",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_wht_avg_degc": {
+          "type": "FLOAT",
+          "description": "Calculated average wellhead flowing temperature during online periods",
+          "group": "pressure_temperature",
+          "unit": "degC",
+          "lineage": "calculated",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "calc_choke_avg_pct": {
+          "type": "FLOAT",
+          "description": "Average choke opening during online periods [% of full open]",
+          "group": "pressure_temperature",
+          "unit": "%",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "esp_pip_avg": {
+          "type": "FLOAT",
+          "description": "Average ESP intake pressure",
+          "group": "esp",
+          "unit": "psia",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "esp_pit_avg": {
+          "type": "FLOAT",
+          "description": "Average ESP intake temperature",
+          "group": "esp",
+          "unit": "degC",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "esp_pdp_avg": {
+          "type": "FLOAT",
+          "description": "Average ESP discharge pressure",
+          "group": "esp",
+          "unit": "psia",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "esp_pdt_avg": {
+          "type": "FLOAT",
+          "description": "Average ESP discharge temperature",
+          "group": "esp",
+          "unit": "degC",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "esp_freq_avg": {
+          "type": "FLOAT",
+          "description": "Average ESP motor frequency (VSD setting)",
+          "group": "esp",
+          "unit": "Hz",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "esp_power_avg": {
+          "type": "FLOAT",
+          "description": "Average electrical power consumption of the ESP",
+          "group": "esp",
+          "unit": "kW",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "esp_volt_avg": {
+          "type": "FLOAT",
+          "description": "Average ESP operating voltage",
+          "group": "esp",
+          "unit": "V",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "glinj_rate_mscfd": {
+          "type": "FLOAT",
+          "description": "Average gas lift injection rate",
+          "group": "gas_lift",
+          "unit": "mscf/d",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "glinj_uptime_hrs": {
+          "type": "FLOAT",
+          "description": "Hours during which gas lift was operating in the month",
+          "group": "gas_lift",
+          "unit": "hr",
+          "lineage": "measured",
+          "temporal": "period_value",
+          "nullable": true
+        },
+        "glinj_whp_psia": {
+          "type": "FLOAT",
+          "description": "Wellhead pressure at gas lift injection point",
+          "group": "gas_lift",
+          "unit": "psia",
+          "lineage": "measured",
+          "temporal": "period_avg",
+          "nullable": true
+        },
+        "dim_minor_hist_status": {
+          "type": "STRING",
+          "description": "Historical status code of the minor completion (used for backfilled / archival status)",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        }
+      }
+    },
+    "well_tests": {
+      "name": "Well Tests",
+      "description": "Periodic well test measurements",
+      "domain": "production",
+      "tableRole": "fact_test",
+      "primaryKeys": ["dim_well_name", "date"],
+      "columns": {
+        "id": { "type": "INTEGER", "required": true },
+        "dim_field_name": { "type": "STRING" },
+        "dim_area_name": { "type": "STRING" },
+        "dim_sector_name": { "type": "STRING" },
+        "dim_facility_major_name": { "type": "STRING", "description": "date asof" },
+        "dim_facility_minor_name": { "type": "STRING", "description": "date asof" },
+        "dim_major_formation": { "type": "STRING", "description": "date asof" },
+        "dim_minor_formation": { "type": "STRING", "description": "date asof" },
+        "dim_wellbore": { "type": "STRING" },
+        "dim_well_name": { "type": "STRING" },
+        "dim_well_type": { "type": "STRING", "description": "date asof" },
+        "dim_minor_status": { "type": "STRING", "description": "active / abandoned / suspended (current)" },
+        "dim_well_status": { "type": "STRING", "description": "active / abandoned / suspended (current)" },
+        "dim_completion_type": { "type": "STRING", "description": "date asof" },
+        "dim_lift_method": { "type": "STRING", "description": "gas lift / natural flow / ESP .. (date asof)" },
+        "dim_zone_type": { "type": "STRING", "description": "SZ, MZ01, MZ02" },
+        "x_wellhead": { "type": "FLOAT", "description": "for map as an option" },
+        "y_wellhead": { "type": "FLOAT" },
+        "x_formation": { "type": "FLOAT" },
+        "y_formation": { "type": "FLOAT" },
+        "date": { "type": "DATE", "description": "DD-MM-YYYY" },
+        "date_m": { "type": "INTEGER" },
+        "date_q": { "type": "INTEGER" },
+        "date_h": { "type": "INTEGER" },
+        "date_y": { "type": "INTEGER" },
+        "test_unit": { "type": "STRING", "description": "test separator 1/2; group metering facility 2; mobile metering station and etc" },
+        "test_type": { "type": "STRING", "description": "oil, oil Gl, gas, and etc." },
+        "test_vliq_stb": { "type": "FLOAT" },
+        "test_voil_stb": { "type": "FLOAT" },
+        "test_vwtr_stb": { "type": "FLOAT" },
+        "test_vgas_mscf": { "type": "FLOAT" },
+        "test_qoil_stbd": { "type": "FLOAT", "aliases": ["oil_rate_m3"] },
+        "test_qgas_mscfd": { "type": "FLOAT", "aliases": ["gas_rate_m3"] },
+        "test_qwtr_stbd": { "type": "FLOAT", "aliases": ["water_rate_m3"] },
+        "test_qliq_stbd": { "type": "FLOAT" },
+        "test_wc_pct": { "type": "FLOAT" },
+        "test_gor_scfstb": { "type": "FLOAT" },
+        "test_cgr_stbmscf": { "type": "FLOAT" },
+        "test_wgr_stbmscf": { "type": "FLOAT" },
+        "test_qgl_mscfd": { "type": "FLOAT" },
+        "whp_psia": { "type": "FLOAT", "aliases": ["wellhead_pressure_barg"] },
+        "wht_degc": { "type": "FLOAT", "aliases": ["wellhead_temp_celsius"] },
+        "bhp_psia": { "type": "FLOAT", "aliases": ["downhole_pressure_barg"] },
+        "bht_degc": { "type": "FLOAT", "aliases": ["downhole_temp_celsius"] },
+        "fbhp_psia": { "type": "FLOAT" },
+        "downstream_choke_pressure_psia": { "type": "FLOAT" },
+        "choke_mm": { "type": "FLOAT", "description": "Choke size in mm (or 64ths inch)" },
+        "choke_opening_pct": { "type": "FLOAT" },
+        "confidence_level": { "type": "FLOAT", "description": "0–1 or qualitative Good/Fair/Poor" },
+        "test_duration_hrs": { "type": "FLOAT", "aliases": ["test_duration_hours"] },
+        "sand_rate": { "type": "FLOAT" },
+        "sand_concentration": { "type": "FLOAT" },
+        "test_separator_pressure_psia": { "type": "FLOAT", "aliases": ["test_separator_pressure_barg"] },
+        "test_separator_temperature_digc": { "type": "FLOAT" },
+        "annulus_pressure_psia": { "type": "FLOAT", "aliases": ["annulus_pressure_barg"] },
+        "drawdown_psia": { "type": "FLOAT" },
+        "res_pressure_psia": { "type": "FLOAT" },
+        "esp_pip_avg": { "type": "FLOAT" },
+        "esp_pit_avg": { "type": "FLOAT" },
+        "esp_pdp_avg": { "type": "FLOAT" },
+        "esp_pdt_avg": { "type": "FLOAT" },
+        "esp_freq_avg": { "type": "FLOAT" },
+        "esp_power_avg": { "type": "FLOAT" },
+        "esp_volt_avg": { "type": "FLOAT" },
+        "wt_metadata": { "type": "JSON" },
+        "glinj_rate_mscfd": { "type": "FLOAT", "aliases": ["gas_lift_rate_m3"] },
+        "glinj_whp_psia": { "type": "FLOAT" },
+        "calc_oil_cum_stb": { "type": "FLOAT" },
+        "calc_wtr_cum_stb": { "type": "FLOAT" },
+        "calc_gas_cum_mscf": { "type": "FLOAT" },
+        "calc_liq_cum_stb": { "type": "FLOAT" }
+      }
+    },
+    "pta_ft": {
+      "name": "PTA Formation Test (Unified)",
+      "description": "Unified table of Pressure Transient Analysis (PTA) and formation test interpretations per well and date, including pressure, rate, kh, skin, barriers and test metadata.",
+      "domain": "reservoir",
+      "tableRole": "fact_pta",
+      "grain": "One row per interpreted PTA / formation test result for a given well, date and minor formation. Multiple interpretations per combination may exist; id is the true unique key.",
+      "primaryKeys": ["id"],
+      "businessKeyCandidates": [
+        ["dim_well_name", "date", "dim_minor_formation"],
+        ["dim_well_name", "date", "dim_minor_formation", "dim_test_type"]
+      ],
+      "columns": {
+        "id": {
+          "type": "INTEGER",
+          "description": "Surrogate unique identifier for each PTA / formation test interpretation.",
+          "group": "technical",
+          "lineage": "derived",
+          "temporal": "static",
+          "nullable": false
+        },
+        "dim_field_name": {
+          "type": "STRING",
+          "description": "Field name (asset) where the well is located at time of test.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": false
+        },
+        "dim_area_name": {
+          "type": "STRING",
+          "description": "Area or sub-field within the field at time of test.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": false
+        },
+        "dim_sector_name": {
+          "type": "STRING",
+          "description": "Sector / surveillance zone used for production allocation and reservoir management.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_facility_major_name": {
+          "type": "STRING",
+          "description": "Major surface facility (platform, pad, injection station) routing the well during the test.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_facility_minor_name": {
+          "type": "STRING",
+          "description": "Minor facility or processing train associated with the well during the test.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_major_formation": {
+          "type": "STRING",
+          "description": "Major formation (stratigraphic unit) being tested or interpreted.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_minor_formation": {
+          "type": "STRING",
+          "description": "Minor formation / flow unit (layer) that the PTA or formation test refers to.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "major_formation_id": {
+          "type": "STRING",
+          "description": "Geological ordering / code of the major formation (used for cross-section ordering).",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "minor_formation_id": {
+          "type": "STRING",
+          "description": "Geological ordering / code of the minor formation (flow unit index).",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_wellbore": {
+          "type": "STRING",
+          "description": "Wellbore or branch identifier (for multilaterals or sidetracks).",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_well_name": {
+          "type": "STRING",
+          "description": "Official well name used across production, drilling and reservoir systems.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "static",
+          "nullable": false
+        },
+        "dim_well_type": {
+          "type": "STRING",
+          "description": "Well type at test time (oil producer, gas producer, injector, observation, etc.).",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_minor_status": {
+          "type": "STRING",
+          "description": "Status of the minor completion at test time (active, shut-in, abandoned, etc.).",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_well_status": {
+          "type": "STRING",
+          "description": "Overall well status at test time (active, suspended, abandoned).",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_completion_type": {
+          "type": "STRING",
+          "description": "Completion type at test time (cased&perforated, open hole, frac, etc.).",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "dim_lift_method": {
+          "type": "STRING",
+          "description": "Lift method in use during the test (natural flow, gas lift, ESP, etc.).",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "date_as_of",
+          "nullable": true
+        },
+        "dim_zone_type": {
+          "type": "STRING",
+          "description": "Zone classification (SZ, MZ01, MZ02…) used for reservoir surveillance.",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "temporal": "historical",
+          "nullable": true
+        },
+        "date": {
+          "type": "DATE",
+          "description": "Test date (date of main flow / shut-in sequence used for interpretation).",
+          "group": "time_core",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": false
+        },
+        "date_m": {
+          "type": "INTEGER",
+          "description": "Month of test date.",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "date_q": {
+          "type": "INTEGER",
+          "description": "Quarter of test date (1–4).",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "date_h": {
+          "type": "INTEGER",
+          "description": "Half-year of test date (1–2).",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "date_y": {
+          "type": "INTEGER",
+          "description": "Calendar year of test date.",
+          "group": "time_features",
+          "lineage": "derived",
+          "temporal": "period_key",
+          "nullable": false
+        },
+        "x_wellhead": {
+          "type": "FLOAT",
+          "description": "Wellhead X coordinate in project grid.",
+          "group": "coordinates",
+          "lineage": "master_data",
+          "temporal": "static",
+          "unit": "m",
+          "nullable": true
+        },
+        "y_wellhead": {
+          "type": "FLOAT",
+          "description": "Wellhead Y coordinate in project grid.",
+          "group": "coordinates",
+          "lineage": "master_data",
+          "temporal": "static",
+          "unit": "m",
+          "nullable": true
+        },
+        "x_formation": {
+          "type": "FLOAT",
+          "description": "Projected X coordinate for the tested formation or interval.",
+          "group": "coordinates",
+          "lineage": "derived",
+          "temporal": "static",
+          "unit": "m",
+          "nullable": true
+        },
+        "y_formation": {
+          "type": "FLOAT",
+          "description": "Projected Y coordinate for the tested formation or interval.",
+          "group": "coordinates",
+          "lineage": "derived",
+          "temporal": "static",
+          "unit": "m",
+          "nullable": true
+        },
+        "tvd_m": {
+          "type": "FLOAT",
+          "description": "True vertical depth (TVD) of gauge or reference point, in meters.",
+          "group": "geometry",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "m",
+          "nullable": true
+        },
+        "tvdss_m": {
+          "type": "FLOAT",
+          "description": "True vertical depth subsea (TVDSS) of gauge or reference, in meters.",
+          "group": "geometry",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "m",
+          "nullable": true
+        },
+        "md_m": {
+          "type": "FLOAT",
+          "description": "Measured depth of gauge or test interval, in meters.",
+          "group": "geometry",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "m",
+          "nullable": true
+        },
+        "reference_tvdss_m": {
+          "type": "FLOAT",
+          "description": "Reference TVDSS used for normalizing pressures (e.g., mid-perf or datum).",
+          "group": "geometry",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "m",
+          "nullable": true
+        },
+        "topperf_tvdss_m": {
+          "type": "FLOAT",
+          "description": "Top perforation TVDSS of the tested interval.",
+          "group": "geometry",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "m",
+          "nullable": true
+        },
+        "topperf_md_m": {
+          "type": "FLOAT",
+          "description": "Top perforation measured depth (MD) of the tested interval.",
+          "group": "geometry",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "m",
+          "nullable": true
+        },
+        "dim_test_type": {
+          "type": "STRING",
+          "description": "Test type code (BU, FT, MDT, RFT, Saturn, etc.) indicating the kind of pressure test performed.",
+          "group": "test_metadata",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true,
+          "enumerated_domain": ["BU", "FO", "FT", "MDT", "RFT", "Saturn"]
+        },
+        "dim_tool_type": {
+          "type": "STRING",
+          "description": "Tool family used (MDT, RFT, Saturn, DHPG), used to interpret quality and depth control.",
+          "group": "test_metadata",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true,
+          "enumerated_domain": ["MDT", "RFT", "Saturn", "DHPG"]
+        },
+        "dim_test_quality": {
+          "type": "STRING",
+          "description": "Qualitative test / interpretation quality flag (e.g., Good, Fair, Poor, or numeric scores).",
+          "group": "test_metadata",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "test_duration": {
+          "type": "FLOAT",
+          "description": "Total duration of the test sequence (flow + shut-in) used for interpretation, in hours.",
+          "group": "test_metadata",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "hr",
+          "nullable": true
+        },
+        "fluid_sample": {
+          "type": "BOOLEAN",
+          "description": "True if a fluid sample was successfully taken during the test.",
+          "group": "test_metadata",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "dim_fluid_type": {
+          "type": "STRING",
+          "description": "Dominant fluid phase for the test (oil, gas, condensate, water, etc.).",
+          "group": "test_metadata",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "initial_pressure_psia": {
+          "type": "FLOAT",
+          "description": "Initial shut-in reservoir pressure at gauge depth before test sequence, in psia.",
+          "group": "pressure",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "psia",
+          "nullable": true
+        },
+        "final_pressure_psia": {
+          "type": "FLOAT",
+          "description": "Final stabilized pressure at the end of build-up, in psia.",
+          "group": "pressure",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "psia",
+          "nullable": true
+        },
+        "pstar_psia": {
+          "type": "FLOAT",
+          "description": "Characteristic pressure (P*) from Horner or PTA interpretation, in psia.",
+          "group": "pressure",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "psia",
+          "nullable": true
+        },
+        "gradient_psiam": {
+          "type": "FLOAT",
+          "description": "Vertical pressure gradient at test location, psia per meter.",
+          "group": "pressure",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "psia/m",
+          "nullable": true
+        },
+        "datum_pstar_psia": {
+          "type": "FLOAT",
+          "description": "P* converted to datum depth (reference TVDSS).",
+          "group": "pressure",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "psia",
+          "nullable": true
+        },
+        "mobility": {
+          "type": "FLOAT",
+          "description": "Interpreted mobility (k/μ) from PTA, typically md/cP.",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "md/cP",
+          "nullable": true
+        },
+        "kh_mdm": {
+          "type": "FLOAT",
+          "description": "Permeability-thickness product (kh) for the tested interval, md·m.",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "md·m",
+          "nullable": true
+        },
+        "skin_factor": {
+          "type": "FLOAT",
+          "description": "Skin factor representing near-wellbore damage or stimulation.",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "permeability_md": {
+          "type": "FLOAT",
+          "description": "Interpreted effective permeability of tested interval, md.",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "md",
+          "nullable": true
+        },
+        "wbs": {
+          "type": "FLOAT",
+          "description": "Wellbore storage coefficient (WBS), often m³/barg or equivalent.",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "pi": {
+          "type": "FLOAT",
+          "description": "Productivity index (PI) of the well at test conditions (e.g. stb/d/psi).",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "drainage_radius_m": {
+          "type": "FLOAT",
+          "description": "Estimated radius of investigation/ drainage radius from PTA, in meters.",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "m",
+          "nullable": true
+        },
+        "drainage_volume": {
+          "type": "FLOAT",
+          "description": "Estimated drainage volume associated with the test, in reservoir volume units.",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "kh_phase": {
+          "type": "STRING",
+          "description": "Phase for which kh has been interpreted (oil, liquid, liquid+gas, etc.).",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "qoil_stbd": {
+          "type": "FLOAT",
+          "description": "Oil rate during test, in stock tank barrels per day (stb/d equivalent).",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "stb/d",
+          "nullable": true
+        },
+        "qgas_mscfd": {
+          "type": "FLOAT",
+          "description": "Gas rate during test, in thousand standard cubic feet per day.",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "mscf/d",
+          "nullable": true
+        },
+        "qwtr_stbd": {
+          "type": "FLOAT",
+          "description": "Water rate during test, in stb/d equivalent.",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "stb/d",
+          "nullable": true
+        },
+        "qliq_stbd": {
+          "type": "FLOAT",
+          "description": "Total liquid rate (oil + water) during test, stb/d.",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "stb/d",
+          "nullable": true
+        },
+        "wc_pct": {
+          "type": "STRING",
+          "description": "Water cut during test, as percent of total liquid (may be stored as string or numeric).",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "gor_scfstb": {
+          "type": "FLOAT",
+          "description": "Gas/oil ratio (GOR) during test, scf/stb.",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "scf/stb",
+          "nullable": true
+        },
+        "cgr_stbmscf": {
+          "type": "STRING",
+          "description": "Condensate/gas ratio (CGR), stb/mscf (may be string or numeric in raw data).",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "wgr_stbmscf": {
+          "type": "STRING",
+          "description": "Water/gas ratio (WGR), stb/mscf (may be string or numeric).",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "qgl_mscfd": {
+          "type": "FLOAT",
+          "description": "Gas-lift injection rate during test, mscf/d.",
+          "group": "rates",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "mscf/d",
+          "nullable": true
+        },
+        "fbhp_psia": {
+          "type": "FLOAT",
+          "description": "Flowing bottomhole pressure at gauge depth during flow period, in psia.",
+          "group": "pressure",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "psia",
+          "nullable": true
+        },
+        "dd_psia": {
+          "type": "FLOAT",
+          "description": "Drawdown pressure (initial_pressure_psia − fbhp_psia), in psia.",
+          "group": "pressure",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "psia",
+          "nullable": true
+        },
+        "fbht_degc": {
+          "type": "FLOAT",
+          "description": "Flowing bottomhole temperature during test, in degrees Celsius.",
+          "group": "temperature",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "unit": "degC",
+          "nullable": true
+        },
+        "is_barrier": {
+          "type": "STRING",
+          "description": "Flag indicating if a boundary / barrier was interpreted (e.g., 0/1 or true/false encoded as string).",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "barrier_type": {
+          "type": "STRING",
+          "description": "Type of interpreted barrier (fault, sealing boundary, channel edge, none).",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "nullable": true
+        },
+        "barrier_distance_m": {
+          "type": "FLOAT",
+          "description": "Estimated distance to barrier from PTA interpretation, in meters.",
+          "group": "pta_core",
+          "lineage": "interpreted",
+          "temporal": "test_date",
+          "unit": "m",
+          "nullable": true
+        },
+        "metadata": {
+          "type": "JSON",
+          "description": "Raw JSON metadata captured from PTA / formation test software exports (e.g., Kappa, Saphir), including model type, match quality, and notes.",
+          "group": "test_metadata",
+          "lineage": "event_data",
+          "temporal": "test_date",
+          "nullable": true
+        }
+      },
+      "testTypeOntology": {
+        "dim_test_type": {
+          "BU": {
+            "normalized": "buildup",
+            "category": "pta",
+            "description": "Pressure buildup test used for PTA, typically after a flow period.",
+            "typical_usage": "Estimate kh, skin, P*, boundaries from late-time Horner plot."
+          },
+          "FO": {
+            "normalized": "flow_only",
+            "category": "rate_test",
+            "description": "Flow-only segment test (used primarily for rate and PI assessment).",
+            "typical_usage": "Check deliverability or initial potential at given choke / conditions."
+          },
+          "FT": {
+            "normalized": "formation_test",
+            "category": "formation_tester",
+            "description": "Formation test (often wireline) giving pressure points and fluid samples.",
+            "typical_usage": "Measure formation pressure, mobility and fluid gradients."
+          },
+          "MDT": {
+            "normalized": "mdt",
+            "category": "formation_tester",
+            "description": "MDT wireline formation tester operation used to acquire pressure and fluid samples.",
+            "typical_usage": "Multi-point pressure survey and fluid sampling across intervals."
+          },
+          "RFT": {
+            "normalized": "rft",
+            "category": "formation_tester",
+            "description": "RFT legacy wireline formation tester operation.",
+            "typical_usage": "Older generation formation tests; same use-case as MDT."
+          },
+          "Saturn": {
+            "normalized": "saturn",
+            "category": "formation_tester",
+            "description": "Saturn probe test (high-efficacy single probe) used for challenging formations.",
+            "typical_usage": "High-quality pressure and sampling in low-permeability or tight formations."
+          }
+        },
+        "dim_tool_type": {
+          "MDT": {
+            "category": "wireline_tester",
+            "description": "Modular formation dynamics tester (wireline tool)."
+          },
+          "RFT": {
+            "category": "wireline_tester",
+            "description": "Repeat formation tester (legacy wireline tool)."
+          },
+          "Saturn": {
+            "category": "wireline_tester",
+            "description": "Saturn formation testing probe."
+          },
+          "DHPG": {
+            "category": "permanent_gauge",
+            "description": "Downhole permanent pressure/temperature gauge used to capture long-term build-ups."
+          }
+        }
+      },
+      "engineeringLogic": {
+        "formulas": {
+          "drawdown": {
+            "expression": "dd_psia = initial_pressure_psia - fbhp_psia",
+            "description": "Drawdown is the pressure difference between initial shut-in reservoir pressure and flowing bottomhole pressure."
+          },
+          "productivity_index": {
+            "expression": "pi ≈ qoil_stbd / dd_psia (for oil-dominated tests)",
+            "description": "Approximate PI is calculated as oil rate divided by drawdown, assuming steady-state or pseudo-steady conditions."
+          },
+          "permeability_from_kh": {
+            "expression": "permeability_md ≈ kh_mdm / net_pay_thickness_m",
+            "description": "Permeability is derived by dividing kh by net thickness from static / petrophysical maps (not stored in this table but joinable via static_map_data)."
+          },
+          "mobility": {
+            "expression": "mobility ≈ permeability_md / viscosity_cp",
+            "description": "Mobility is permeability over viscosity; for oil-phase PTA, mobility is often reported directly by PTA software."
+          }
+        },
+        "interpretationRules": {
+          "skin_quality": {
+            "s < 0": "Stimulated or improved near-wellbore condition.",
+            "s between 0 and 5": "Mild damage or near-ideal.",
+            "s > 5": "Significant damage or restricted flow near the wellbore."
+          },
+          "barrier_detection": {
+            "logic": "If is_barrier indicates presence and barrier_distance_m is finite, PTA suggests a sealing or partially sealing boundary at that distance.",
+            "impact": "Well is draining a smaller volume; STOIIP connection and reserves must consider barrier geometry."
+          },
+          "phase_context": {
+            "logic": "kh_phase combined with dim_fluid_type and rates (qoil_stbd, qgas_mscfd, qwtr_stbd) determines whether PTA is oil-phase, gas-phase, or multiphase dominated.",
+            "usage": "LLM or engineer should be careful interpreting mobility and kh when tests are highly multiphase."
+          }
+        },
+        "linksToOtherTables": [
+          "monthly_well_split_data",
+          "well_tests",
+          "well_events",
+          "static_map_data",
+          "stoiip"
+        ]
+      }
+    },
+    "completion_summary": {
+      "name": "Completion Summary",
+      "description": "Well completion and perforation details",
+      "domain": "wells",
+      "tableRole": "dimension_completion",
+      "primaryKeys": ["dim_well_name", "dim_minor_formation"],
+      "columns": {
+        "id": { "type": "INTEGER", "required": true },
+        "dim_field_name": { "type": "STRING" },
+        "dim_area_name": { "type": "STRING" },
+        "dim_sector_name": { "type": "STRING" },
+        "dim_facility_major_name": { "type": "STRING", "description": "historical" },
+        "dim_facility_minor_name": { "type": "STRING", "description": "historical" },
+        "dim_major_formation": { "type": "STRING" },
+        "dim_minor_formation": { "type": "STRING" },
+        "major_formation_id": { "type": "INTEGER", "description": "geological ordering of major formations" },
+        "minor_formation_id": { "type": "INTEGER", "description": "geological ordering of minor formations" },
+        "dim_wellbore": { "type": "STRING" },
+        "dim_well_name": { "type": "STRING" },
+        "dim_well_type": { "type": "STRING", "description": "historical" },
+        "dim_minor_status": { "type": "STRING", "description": "active / abandoned / suspended (current)" },
+        "dim_well_status": { "type": "STRING", "description": "active / abandoned / suspended (current)" },
+        "dim_completion_type": { "type": "STRING", "description": "date asof" },
+        "dim_lift_method": { "type": "STRING", "description": "gas lift / natural flow / ESP .. (date asof)" },
+        "dim_zone_type": { "type": "STRING", "description": "SZ, MZ01, MZ02" },
+        "td_date": { "type": "DATE", "description": "DD-MM-YYYY" },
+        "td_date_m": { "type": "INTEGER" },
+        "td_date_q": { "type": "INTEGER" },
+        "td_date_h": { "type": "INTEGER" },
+        "td_date_y": { "type": "INTEGER" },
+        "startup_date": { "type": "DATE", "description": "DD-MM-YYYY" },
+        "st_date_m": { "type": "INTEGER" },
+        "st_date_q": { "type": "INTEGER" },
+        "st_date_h": { "type": "INTEGER" },
+        "st_date_y": { "type": "INTEGER" },
+        "event_date": { "type": "DATE", "description": "DD-MM-YYYY" },
+        "e_date_m": { "type": "INTEGER" },
+        "e_date_q": { "type": "INTEGER" },
+        "e_date_h": { "type": "INTEGER" },
+        "e_date_y": { "type": "INTEGER" },
+        "event_type": { "type": "STRING", "description": "contains plug, completion type, SatLog (fluidcode) changes" },
+        "event_meta": { "type": "JSON", "description": "{type:Plug, top_m:1000, bottom_m:1100}" },
+        "completed_ratio_pct": { "type": "FLOAT" },
+        "plug_md_m": { "type": "STRING" },
+        "plug_type": { "type": "STRING", "description": "bridge plug, cement etc" },
+        "plugged_ratio_pct": { "type": "FLOAT", "description": "plugged portion of minor unit [%]" },
+        "formation_top_md_m": { "type": "FLOAT" },
+        "formation_top_tvd_m": { "type": "FLOAT" },
+        "formation_top_tst_m": { "type": "FLOAT" },
+        "x_coord": { "type": "FLOAT" },
+        "y_coord": { "type": "FLOAT" },
+        "net_to_gross_md": { "type": "FLOAT" },
+        "permeability_avg_md": { "type": "FLOAT" },
+        "porosity_avg_md": { "type": "FLOAT" },
+        "permeability_avg_tst": { "type": "FLOAT" },
+        "porosity_avg_tst": { "type": "FLOAT" },
+        "permeability_avg_tvd": { "type": "FLOAT" },
+        "porosity_avg_tvd": { "type": "FLOAT" },
+        "log_kh_mdm": { "type": "FLOAT" },
+        "completed_kh_ratio_pct": { "type": "FLOAT" },
+        "dim_fluidcode": { "type": "STRING" },
+        "metadata": { "type": "JSON" }
+      }
+    },
+    "static_map_data": {
+      "name": "Static Map Data",
+      "description": "Geological and petrophysical static properties",
+      "domain": "geology",
+      "tableRole": "dimension_geo",
+      "primaryKeys": ["dim_well_name", "dim_minor_formation"],
+      "columns": {
+        "id": { "type": "INTEGER" },
+        "dim_field_name": { "type": "STRING" },
+        "dim_area_name": { "type": "STRING" },
+        "dim_sector_name": { "type": "STRING" },
+        "dim_facility_major_name": { "type": "STRING", "description": "historical" },
+        "dim_facility_minor_name": { "type": "STRING", "description": "historical" },
+        "dim_major_formation": { "type": "STRING", "description": "historical" },
+        "dim_minor_formation": { "type": "STRING", "description": "historical" },
+        "major_formation_id": { "type": "INTEGER", "description": "geological ordering of major formations" },
+        "minor_formation_id": { "type": "INTEGER", "description": "geological ordering of minor formations" },
+        "dim_wellbore": { "type": "STRING" },
+        "dim_well_name": { "type": "STRING" },
+        "dim_well_type": { "type": "STRING", "description": "historical" },
+        "dim_minor_status": { "type": "STRING", "description": "active / abandoned / suspended (current)" },
+        "dim_well_status": { "type": "STRING", "description": "active / abandoned / suspended (current)" },
+        "dim_completion_type": { "type": "STRING" },
+        "dim_lift_method": { "type": "STRING", "description": "gas lift / natural flow / ESP .. (date asof)" },
+        "dim_zone_type": { "type": "STRING", "description": "SZ, MZ01, MZ02" },
+        "completion_date": { "type": "DATE", "description": "DD-MM-YYYY" },
+        "c_date_m": { "type": "INTEGER" },
+        "c_date_q": { "type": "INTEGER" },
+        "c_date_h": { "type": "INTEGER" },
+        "c_date_y": { "type": "INTEGER" },
+        "td_date": { "type": "DATE", "description": "DD-MM-YYYY" },
+        "td_date_m": { "type": "INTEGER" },
+        "td_date_q": { "type": "INTEGER" },
+        "td_date_h": { "type": "INTEGER" },
+        "td_date_y": { "type": "INTEGER" },
+        "startup_date": { "type": "DATE", "description": "DD-MM-YYYY" },
+        "st_date_m": { "type": "INTEGER" },
+        "st_date_q": { "type": "INTEGER" },
+        "st_date_h": { "type": "INTEGER" },
+        "st_date_y": { "type": "INTEGER" },
+        "formation_top_md_m": { "type": "FLOAT" },
+        "formation_top_tvd_m": { "type": "FLOAT" },
+        "formation_top_tvdss_m": { "type": "FLOAT" },
+        "formation_top_tst_m": { "type": "FLOAT" },
+        "x_coord": { "type": "FLOAT" },
+        "y_coord": { "type": "FLOAT" },
+        "porosity_avg_rock_md": { "type": "FLOAT", "aliases": ["avg_porosity_rock_by_md"] },
+        "porosity_avg_res_md": { "type": "FLOAT", "aliases": ["avg_porosity_reservoir_by_md"] },
+        "porosity_avg_pay_md": { "type": "FLOAT", "aliases": ["avg_porosity_payzone_by_md"] },
+        "porosity_avg_rock_tst": { "type": "FLOAT", "aliases": ["avg_porosity_rock_by_tst"] },
+        "porosity_avg_res_tst": { "type": "FLOAT", "aliases": ["avg_porosity_reservoir_by_tst"] },
+        "porosity_avg_pay_tst": { "type": "FLOAT", "aliases": ["avg_porosity_payzone_by_tst"] },
+        "porosity_avg_rock_tvd_scs": { "type": "FLOAT", "aliases": ["avg_porosity_rock_by_tvdss"] },
+        "porosity_avg_res_tvd_scs": { "type": "FLOAT", "aliases": ["avg_porosity_reservoir_by_tvdss"] },
+        "porosity_avg_pay_tvd_scs": { "type": "FLOAT", "aliases": ["avg_porosity_payzone_by_tvdss"] },
+        "water_saturation_avg_rock_md": { "type": "FLOAT", "aliases": ["avg_sw_rock_by_md"] },
+        "water_saturation_avg_res_md": { "type": "FLOAT", "aliases": ["avg_sw_reservoir_by_md"] },
+        "water_saturation_avg_pay_md": { "type": "FLOAT", "aliases": ["avg_sw_payzone_by_md"] },
+        "water_saturation_avg_rock_tst": { "type": "FLOAT", "aliases": ["avg_sw_rock_by_tst"] },
+        "water_saturation_avg_res_tst": { "type": "FLOAT", "aliases": ["avg_sw_reservoir_by_tst"] },
+        "water_saturation_avg_pay_tst": { "type": "FLOAT", "aliases": ["avg_sw_payzone_by_tst"] },
+        "water_saturation_avg_rock_tvd_scs": { "type": "FLOAT", "aliases": ["avg_sw_rock_by_tvdss"] },
+        "water_saturation_avg_res_tvd_scs": { "type": "FLOAT", "aliases": ["avg_sw_reservoir_by_tvdss"] },
+        "water_saturation_avg_pay_tvd_scs": { "type": "FLOAT", "aliases": ["avg_sw_payzone_by_tvdss"] },
+        "lperm_avg_rock_md": { "type": "FLOAT", "aliases": ["avg_log_perm_rock_by_md"] },
+        "lperm_avg_res_md": { "type": "FLOAT", "aliases": ["avg_log_perm_reservoir_by_md"] },
+        "lperm_avg_pay_md": { "type": "FLOAT", "aliases": ["avg_log_perm_payzone_by_md"] },
+        "lperm_avg_rock_tst": { "type": "FLOAT", "aliases": ["avg_log_perm_rock_by_tst"] },
+        "lperm_avg_res_tst": { "type": "FLOAT", "aliases": ["avg_log_perm_reservoir_by_tst"] },
+        "lperm_avg_pay_tst": { "type": "FLOAT", "aliases": ["avg_log_perm_payzone_by_tst"] },
+        "lperm_avg_rock_tvd_scs": { "type": "FLOAT", "aliases": ["avg_log_perm_rock_by_tvdss"] },
+        "lperm_avg_res_tvd_scs": { "type": "FLOAT", "aliases": ["avg_log_perm_reservoir_by_tvdss"] },
+        "lperm_avg_pay_tvd_scs": { "type": "FLOAT", "aliases": ["avg_log_perm_payzone_by_tvdss"] },
+        "vshale_avg_rock_md": { "type": "FLOAT", "aliases": ["avg_vshale_rock_by_md"] },
+        "vshale_avg_res_md": { "type": "FLOAT", "aliases": ["avg_vshale_reservoir_by_md"] },
+        "vshale_avg_pay_md": { "type": "FLOAT", "aliases": ["avg_vshale_payzone_by_md"] },
+        "vshale_avg_rock_tst": { "type": "FLOAT", "aliases": ["avg_vshale_rock_by_tst"] },
+        "vshale_avg_res_tst": { "type": "FLOAT", "aliases": ["avg_vshale_reservoir_by_tst"] },
+        "vshale_avg_pay_tst": { "type": "FLOAT", "aliases": ["avg_vshale_payzone_by_tst"] },
+        "vshale_avg_rock_tvd_scs": { "type": "FLOAT", "aliases": ["avg_vshale_rock_by_tvdss"] },
+        "vshale_avg_res_tvd_scs": { "type": "FLOAT", "aliases": ["avg_vshale_reservoir_by_tvdss"] },
+        "vshale_avg_pay_tvd_scs": { "type": "FLOAT", "aliases": ["avg_vshale_payzone_by_tvdss"] },
+        "gross_rock_md": { "type": "FLOAT", "aliases": ["gross_thickness_rock_by_md"] },
+        "gross_res_md": { "type": "FLOAT", "aliases": ["gross_thickness_reservoir_by_md"] },
+        "gross_pay_md": { "type": "FLOAT", "aliases": ["gross_thickness_payzone_by_md"] },
+        "gross_rock_tst": { "type": "FLOAT", "aliases": ["gross_thickness_rock_by_tst"] },
+        "gross_res_tst": { "type": "FLOAT", "aliases": ["gross_thickness_reservoir_by_tst"] },
+        "gross_pay_tst": { "type": "FLOAT", "aliases": ["gross_thickness_payzone_by_tst"] },
+        "gross_rock_tvd_scs": { "type": "FLOAT", "aliases": ["gross_thickness_rock_by_tvdss"] },
+        "gross_res_tvd_scs": { "type": "FLOAT", "aliases": ["gross_thickness_reservoir_by_tvdss"] },
+        "gross_pay_tvd_scs": { "type": "FLOAT", "aliases": ["gross_thickness_payzone_by_tvdss"] },
+        "gross_rock_tvt": { "type": "FLOAT", "aliases": ["gross_thickness_rock_by_tvt"] },
+        "gross_res_tvt": { "type": "FLOAT", "aliases": ["gross_thickness_reservoir_by_tvt"] },
+        "gross_pay_tvt": { "type": "FLOAT", "aliases": ["gross_thickness_payzone_by_tvt"] },
+        "net_rock_md": { "type": "FLOAT", "aliases": ["net_thickness_rock_by_md"] },
+        "net_res_md": { "type": "FLOAT", "aliases": ["net_thickness_reservoir_by_md"] },
+        "net_pay_md": { "type": "FLOAT", "aliases": ["net_thickness_payzone_by_md"] },
+        "net_rock_tst": { "type": "FLOAT", "aliases": ["net_thickness_rock_by_tst"] },
+        "net_res_tst": { "type": "FLOAT", "aliases": ["net_thickness_reservoir_by_tst"] },
+        "net_pay_tst": { "type": "FLOAT", "aliases": ["net_thickness_payzone_by_tst"] },
+        "net_rock_tvd_scs": { "type": "FLOAT", "aliases": ["net_thickness_rock_by_tvdss"] },
+        "net_res_tvd_scs": { "type": "FLOAT", "aliases": ["net_thickness_reservoir_by_tvdss"] },
+        "net_pay_tvd_scs": { "type": "FLOAT", "aliases": ["net_thickness_payzone_by_tvdss"] },
+        "net_rock_tvt": { "type": "FLOAT", "aliases": ["net_thickness_rock_by_tvt"] },
+        "net_res_tvt": { "type": "FLOAT", "aliases": ["net_thickness_reservoir_by_tvt"] },
+        "net_pay_tvt": { "type": "FLOAT", "aliases": ["net_thickness_payzone_by_tvt"] },
+        "net_to_gross_rock_md": { "type": "FLOAT", "aliases": ["ntg_ratio_rock_by_md"] },
+        "net_to_gross_res_md": { "type": "FLOAT", "aliases": ["ntg_ratio_reservoir_by_md"] },
+        "net_to_gross_pay_md": { "type": "FLOAT", "aliases": ["ntg_ratio_payzone_by_md"] },
+        "net_to_gross_rock_tst": { "type": "FLOAT", "aliases": ["ntg_ratio_rock_by_tst"] },
+        "net_to_gross_res_tst": { "type": "FLOAT", "aliases": ["ntg_ratio_reservoir_by_tst"] },
+        "net_to_gross_pay_tst": { "type": "FLOAT", "aliases": ["ntg_ratio_payzone_by_tst"] },
+        "net_to_gross_rock_tvd_scs": { "type": "FLOAT", "aliases": ["ntg_ratio_rock_by_tvdss"] },
+        "net_to_gross_res_tvd_scs": { "type": "FLOAT", "aliases": ["ntg_ratio_reservoir_by_tvdss"] },
+        "net_to_gross_pay_tvd_scs": { "type": "FLOAT", "aliases": ["ntg_ratio_payzone_by_tvdss"] },
+        "net_to_gross_rock_tvt": { "type": "FLOAT", "aliases": ["ntg_ratio_rock_by_tvt"] },
+        "net_to_gross_res_tvt": { "type": "FLOAT", "aliases": ["ntg_ratio_reservoir_by_tvt"] },
+        "net_to_gross_pay_tvt": { "type": "FLOAT", "aliases": ["ntg_ratio_payzone_by_tvt"] },
+        "log_kh_mdm": { "type": "FLOAT" },
+        "fluidcode": { "type": "STRING" },
+        "metadata": { "type": "JSON" }
+      }
+    },
+    "well_events": {
+      "name": "Well Events",
+      "description": "Timeline of operational, completion, and reservoir events for each well. Captures startups, shutdowns, PLTs, PTA jobs, formation tests, and other surveillance events.",
+      "domain": "wells",
+      "tableRole": "fact_events",
+      "grain": "One row per (dim_well_name, event_date, event_type)",
+      "primaryKeys": ["dim_well_name", "event_date", "event_type"],
+      "columns": {
+        "id": {
+          "type": "INTEGER",
+          "description": "Surrogate technical ID for internal ETL operations.",
+          "group": "technical",
+          "lineage": "derived",
+          "temporal": "static",
+          "nullable": true
+        },
+        "dim_field_name": {
+          "type": "STRING",
+          "description": "Field of the well at the time of the event.",
+          "group": "dimensions",
+          "temporal": "date_as_of",
+          "lineage": "master_data",
+          "nullable": false
+        },
+        "dim_area_name": {
+          "type": "STRING",
+          "description": "Area or sub-field associated with the well at event time.",
+          "group": "dimensions",
+          "temporal": "date_as_of",
+          "lineage": "master_data",
+          "nullable": false
+        },
+        "dim_sector_name": {
+          "type": "STRING",
+          "description": "Sector or allocation zone of the well at event time.",
+          "group": "dimensions",
+          "temporal": "date_as_of",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_facility_major_name": {
+          "type": "STRING",
+          "description": "Major facility (platform, pad, injection station) routing the well.",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_facility_minor_name": {
+          "type": "STRING",
+          "description": "Minor facility or processing train handling the well stream.",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_major_formation": {
+          "type": "STRING",
+          "description": "Major geological formation associated with the event.",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_minor_formation": {
+          "type": "STRING",
+          "description": "Minor formation or flow unit relevant to the event.",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_wellbore": {
+          "type": "STRING",
+          "description": "Wellbore or lateral identifier.",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_well_name": {
+          "type": "STRING",
+          "description": "Well identifier used across production and reservoir systems.",
+          "temporal": "static",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": false
+        },
+        "dim_well_type": {
+          "type": "STRING",
+          "description": "Well type (producer, injector, observation) at event time.",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_minor_status": {
+          "type": "STRING",
+          "description": "Status of the minor completion (active, shut-in, abandoned).",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_well_status": {
+          "type": "STRING",
+          "description": "Overall well status (active, suspended, abandoned).",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_completion_type": {
+          "type": "STRING",
+          "description": "Completion type (cased & perforated, open hole, frac, etc.) at event time.",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_lift_method": {
+          "type": "STRING",
+          "description": "Artificial lift mechanism in use at the time of event (natural flow, ESP, gas lift).",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "dim_zone_type": {
+          "type": "STRING",
+          "description": "Macro-zone classification for surveillance (SZ, MZ01, MZ02).",
+          "temporal": "date_as_of",
+          "group": "dimensions",
+          "lineage": "master_data",
+          "nullable": true
+        },
+        "x_wellhead": {
+          "type": "FLOAT",
+          "description": "Surface location X coordinate of the wellhead.",
+          "group": "coordinates",
+          "temporal": "static",
+          "lineage": "master_data",
+          "unit": "m",
+          "nullable": true
+        },
+        "y_wellhead": {
+          "type": "FLOAT",
+          "description": "Surface location Y coordinate of the wellhead.",
+          "group": "coordinates",
+          "temporal": "static",
+          "lineage": "master_data",
+          "unit": "m",
+          "nullable": true
+        },
+        "x_formation": {
+          "type": "FLOAT",
+          "description": "Projected X coordinate of the perforation or measured depth location relevant to the event.",
+          "group": "coordinates",
+          "temporal": "static",
+          "lineage": "derived",
+          "unit": "m",
+          "nullable": true
+        },
+        "y_formation": {
+          "type": "FLOAT",
+          "description": "Projected Y coordinate of the formation or perforation depth relevant to the event.",
+          "group": "coordinates",
+          "temporal": "static",
+          "lineage": "derived",
+          "unit": "m",
+          "nullable": true
+        },
+        "event_date": {
+          "type": "DATE",
+          "description": "Date when the event occurred or became effective.",
+          "group": "event_core",
+          "temporal": "event_date",
+          "lineage": "event_data",
+          "nullable": false
+        },
+        "e_date_m": {
+          "type": "INTEGER",
+          "description": "Month of event_date.",
+          "group": "time_features",
+          "lineage": "derived",
+          "nullable": false
+        },
+        "e_date_q": {
+          "type": "INTEGER",
+          "description": "Quarter of event_date.",
+          "group": "time_features",
+          "lineage": "derived",
+          "nullable": false
+        },
+        "e_date_h": {
+          "type": "INTEGER",
+          "description": "Half-year of event_date.",
+          "group": "time_features",
+          "lineage": "derived",
+          "nullable": false
+        },
+        "e_date_y": {
+          "type": "INTEGER",
+          "description": "Year of event_date.",
+          "group": "time_features",
+          "lineage": "derived",
+          "nullable": false
+        },
+        "event_type": {
+          "type": "STRING",
+          "description": "Normalized event type describing the operation, test, or reservoir activity.",
+          "group": "event_core",
+          "temporal": "event_date",
+          "lineage": "event_data",
+          "nullable": false,
+          "enumerated_domain": [
+            "plt",
+            "formation_test",
+            "pta",
+            "well_abandonment",
+            "well_startup",
+            "well_test"
+          ]
+        },
+        "event_meta": {
+          "type": "JSON",
+          "description": "Structured metadata describing event details (tools used, depths, plug details, tested zones, etc.)",
+          "group": "event_core",
+          "temporal": "event_date",
+          "lineage": "event_data",
+          "nullable": true
+        },
+        "event_id": {
+          "type": "INTEGER",
+          "description": "Unique identifier for the event record.",
+          "group": "technical",
+          "lineage": "event_data",
+          "temporal": "static",
+          "nullable": false
+        }
+      },
+      "eventTypeOntology": {
+        "plt": {
+          "raw_values": ["PLT"],
+          "category": "reservoir_surveillance",
+          "subcategory": "production_logging",
+          "description": "Production Logging Tool run used to measure inflow contribution from zones.",
+          "modifies_well_status": false,
+          "modifies_completion": false,
+          "modifies_reservoir_model": true,
+          "requires_downhole_sensors": true,
+          "requires_pressure_data": false,
+          "requires_rate_data": false,
+          "links_to_tables": [
+            "monthly_well_split_data",
+            "static_map_data",
+            "completion_summary"
+          ]
+        },
+        "formation_test": {
+          "raw_values": ["formation_test"],
+          "category": "reservoir_testing",
+          "subcategory": "pressure_sampling",
+          "description": "Formation test collecting pressure points, mobility, and fluid samples.",
+          "modifies_well_status": false,
+          "modifies_completion": false,
+          "modifies_reservoir_model": true,
+          "requires_pressure_data": true,
+          "requires_rate_data": false,
+          "links_to_tables": ["pta_ft", "static_map_data"]
+        },
+        "pta": {
+          "raw_values": ["pta"],
+          "category": "reservoir_testing",
+          "subcategory": "pressure_transient_analysis",
+          "description": "PTA job used to derive permeability, skin, drainage area, and boundary conditions.",
+          "modifies_well_status": false,
+          "modifies_completion": false,
+          "modifies_reservoir_model": true,
+          "requires_pressure_data": true,
+          "requires_rate_data": true,
+          "links_to_tables": [
+            "pta_ft",
+            "monthly_well_split_data",
+            "well_tests"
+          ]
+        },
+        "well_abandonment": {
+          "raw_values": ["well_abandonment"],
+          "category": "well_lifecycle",
+          "subcategory": "status_change",
+          "description": "Event representing temporary or permanent well abandonment with barrier installation.",
+          "modifies_well_status": true,
+          "status_after_event": "abandoned",
+          "modifies_completion": true,
+          "modifies_reservoir_model": false
+        },
+        "well_startup": {
+          "raw_values": ["well_startup"],
+          "category": "well_operations",
+          "subcategory": "startup",
+          "description": "Well startup after drilling or workover, marking a new production cycle.",
+          "modifies_well_status": true,
+          "status_after_event": "active",
+          "modifies_completion": false,
+          "modifies_reservoir_model": false,
+          "resets_production_cycle": true,
+          "produces_measured_rates": true,
+          "requires_rate_data": false
+        },
+        "well_test": {
+          "raw_values": ["well_test"],
+          "category": "production_testing",
+          "subcategory": "separator_test",
+          "description": "Well test providing measured oil, gas, and water rates for allocation and reservoir engineering.",
+          "modifies_well_status": false,
+          "modifies_completion": false,
+          "modifies_reservoir_model": false,
+          "produces_measured_rates": true,
+          "feeds_allocation_model": true,
+          "requires_rate_data": false
+        }
+      }
+    },
+    "stoiip": {
+      "name": "STOIIP",
+      "description": "Stock Tank Oil Initially In Place volumes",
+      "domain": "reservoir",
+      "tableRole": "fact_volumes",
+      "primaryKeys": ["stoiip_name", "dim_minor_formation"],
+      "columns": {
+        "id": { "type": "INTEGER" },
+        "dim_field_name": { "type": "STRING" },
+        "dim_area_name": { "type": "STRING" },
+        "dim_sector_name": { "type": "STRING" },
+        "dim_major_formation": { "type": "STRING" },
+        "dim_minor_formation": { "type": "STRING" },
+        "stoiip_type": { "type": "STRING", "description": "sector, well, area" },
+        "stoiip_name": { "type": "STRING", "description": "well_01, sector_2, area_03" },
+        "vol_bulk_m3": { "type": "FLOAT" },
+        "vol_net_m3": { "type": "FLOAT" },
+        "ntg_pct": { "type": "FLOAT" },
+        "vol_pore_m3": { "type": "FLOAT" },
+        "phi_pct": { "type": "FLOAT" },
+        "hcpv_m3": { "type": "FLOAT" },
+        "sw_pct": { "type": "FLOAT" },
+        "stoiip_mmstb": { "type": "FLOAT" },
+        "fvf": { "type": "FLOAT" },
+        "area_m2": { "type": "FLOAT" },
+        "avg_thickness_m": { "type": "FLOAT" }
+      }
+    }
+  }
+}

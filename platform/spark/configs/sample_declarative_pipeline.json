@@ -1,0 +1,284 @@
+{
+  "id": "pipeline_unified_daily_production_v1",
+  "name": "Unified Daily Production Pipeline",
+  "description": "Consolidates well production data from multiple sources into a unified schema",
+  "version": "1.0.0",
+  
+  "targetTable": "unified_daily_production",
+  "targetSchema": "daily_production_canonical",
+  "tableOntology": "ProductionLevel",
+  "grain": "Daily",
+  
+  "sourceTables": [
+    {
+      "id": "src_daily_production",
+      "name": "daily_production",
+      "path": "s3a://datalake/bronze/daily_production",
+      "format": "delta",
+      "tableOntology": "ProductionLevel",
+      "grain": "Daily",
+      "rowCountEstimate": 500000
+    },
+    {
+      "id": "src_well_info",
+      "name": "well_info",
+      "path": "s3a://datalake/bronze/well_info",
+      "format": "delta",
+      "tableOntology": "Dimension",
+      "grain": "Static",
+      "rowCountEstimate": 1500
+    },
+    {
+      "id": "src_allocation_factors",
+      "name": "areal_allocation_factors",
+      "path": "s3a://datalake/bronze/areal_allocation_factors",
+      "format": "delta",
+      "tableOntology": "AllocationLevel",
+      "grain": "Monthly",
+      "rowCountEstimate": 50000
+    }
+  ],
+  
+  "joins": [
+    {
+      "leftTable": "daily_production",
+      "rightTable": "well_info",
+      "joinType": "left",
+      "on": [
+        {
+          "leftColumn": "well_name",
+          "rightColumn": "well_name",
+          "conceptId": "concept:well_identifier"
+        }
+      ],
+      "confidence": 0.95,
+      "derivedFrom": "kg_relationship",
+      "reasoning": "Both tables share well_identifier concept; high-confidence join"
+    },
+    {
+      "leftTable": "daily_production",
+      "rightTable": "areal_allocation_factors",
+      "joinType": "left",
+      "on": [
+        {
+          "leftColumn": "well_name",
+          "rightColumn": "well_name",
+          "conceptId": "concept:well_identifier"
+        },
+        {
+          "leftColumn": "geological_horizon",
+          "rightColumn": "geological_horizon",
+          "conceptId": "concept:geological_horizon"
+        }
+      ],
+      "confidence": 0.85,
+      "derivedFrom": "kg_relationship",
+      "reasoning": "Join on well + horizon for allocation factor lookup"
+    }
+  ],
+  
+  "transformations": [
+    {
+      "targetColumn": "well_name",
+      "targetType": "STRING",
+      "sourceTable": "daily_production",
+      "sourceColumn": "well_name",
+      "conceptId": "concept:well_identifier",
+      "conceptName": "Well Identifier",
+      "conceptFamily": "identifier",
+      "logic": "normalize_string",
+      "confidence": 0.98,
+      "derivedFrom": "mapping_engine"
+    },
+    {
+      "targetColumn": "date_stamp",
+      "targetType": "DATE",
+      "sourceTable": "daily_production",
+      "sourceColumn": "date_d",
+      "conceptId": "concept:date",
+      "conceptName": "Date",
+      "conceptFamily": "time",
+      "logic": "parse_date",
+      "confidence": 0.99,
+      "derivedFrom": "mapping_engine"
+    },
+    {
+      "targetColumn": "platform_name",
+      "targetType": "STRING",
+      "sourceTable": "well_info",
+      "sourceColumn": "platform_name",
+      "conceptId": "concept:platform_name",
+      "conceptName": "Platform Name",
+      "conceptFamily": "identifier",
+      "logic": "direct",
+      "confidence": 0.95,
+      "derivedFrom": "kg_relationship"
+    },
+    {
+      "targetColumn": "geological_horizon",
+      "targetType": "STRING",
+      "sourceTable": "daily_production",
+      "sourceColumn": "geological_horizon",
+      "conceptId": "concept:geological_horizon",
+      "conceptName": "Geological Horizon",
+      "conceptFamily": "identifier",
+      "logic": "normalize_string",
+      "confidence": 0.97,
+      "derivedFrom": "mapping_engine"
+    },
+    {
+      "targetColumn": "actual_oil_rate_m3",
+      "targetType": "NUMBER",
+      "sourceTable": "daily_production",
+      "sourceColumn": "oil_rate_m3d",
+      "conceptId": "concept:actual_oil_rate",
+      "conceptName": "Actual Oil Rate",
+      "conceptFamily": "production_rate",
+      "logic": "coalesce",
+      "defaultValue": 0.0,
+      "confidence": 0.96,
+      "derivedFrom": "mapping_engine",
+      "reasoning": "Direct mapping with null handling"
+    },
+    {
+      "targetColumn": "actual_water_rate_m3",
+      "targetType": "NUMBER",
+      "sourceTable": "daily_production",
+      "sourceColumn": "water_rate_m3d",
+      "conceptId": "concept:actual_water_rate",
+      "conceptName": "Actual Water Rate",
+      "conceptFamily": "production_rate",
+      "logic": "coalesce",
+      "defaultValue": 0.0,
+      "confidence": 0.96,
+      "derivedFrom": "mapping_engine"
+    },
+    {
+      "targetColumn": "actual_gas_rate_m3",
+      "targetType": "NUMBER",
+      "sourceTable": "daily_production",
+      "sourceColumn": "gas_rate_sm3d",
+      "conceptId": "concept:actual_gas_rate",
+      "conceptName": "Actual Gas Rate",
+      "conceptFamily": "production_rate",
+      "logic": "coalesce",
+      "defaultValue": 0.0,
+      "confidence": 0.95,
+      "derivedFrom": "mapping_engine"
+    },
+    {
+      "targetColumn": "watercut_pct",
+      "targetType": "NUMBER",
+      "sourceTable": "daily_production",
+      "sourceColumn": "wct_pct",
+      "conceptId": "concept:watercut",
+      "conceptName": "Water Cut",
+      "conceptFamily": "derived_metric",
+      "logic": "custom_expression",
+      "expression": "COALESCE(wct_pct, (water_rate_m3d / NULLIF(water_rate_m3d + oil_rate_m3d, 0)) * 100)",
+      "confidence": 0.92,
+      "derivedFrom": "mapping_engine",
+      "reasoning": "Use provided WCT or calculate from rates"
+    },
+    {
+      "targetColumn": "allocation_factor",
+      "targetType": "NUMBER",
+      "sourceTable": "areal_allocation_factors",
+      "sourceColumn": "allocation_factor",
+      "logic": "coalesce",
+      "defaultValue": 1.0,
+      "confidence": 0.88,
+      "derivedFrom": "kg_relationship",
+      "reasoning": "Join to allocation table; default to 1.0 if no match"
+    },
+    {
+      "targetColumn": "allocated_oil_m3",
+      "targetType": "NUMBER",
+      "sourceTable": "daily_production",
+      "sourceColumn": "oil_rate_m3d",
+      "logic": "custom_expression",
+      "expression": "oil_rate_m3d * COALESCE(allocation_factor, 1.0)",
+      "confidence": 0.85,
+      "derivedFrom": "derived",
+      "reasoning": "Apply allocation factor to raw oil rate"
+    },
+    {
+      "targetColumn": "well_type",
+      "targetType": "STRING",
+      "sourceTable": "well_info",
+      "sourceColumn": "well_type",
+      "conceptId": "concept:well_type",
+      "conceptName": "Well Type",
+      "conceptFamily": "identifier",
+      "logic": "normalize_string",
+      "confidence": 0.94,
+      "derivedFrom": "kg_relationship"
+    }
+  ],
+  
+  "validations": [
+    {
+      "column": "well_name",
+      "rule": "mustBeNonNull",
+      "severity": "error",
+      "message": "Well name cannot be null"
+    },
+    {
+      "column": "date_stamp",
+      "rule": "mustBeNonNull",
+      "severity": "error",
+      "message": "Date stamp is required"
+    },
+    {
+      "column": "actual_oil_rate_m3",
+      "rule": "mustBeNonNegative",
+      "severity": "warning",
+      "message": "Oil rate should not be negative"
+    },
+    {
+      "column": "watercut_pct",
+      "rule": "mustBeInRange",
+      "params": {
+        "min": 0,
+        "max": 100
+      },
+      "severity": "warning",
+      "message": "Water cut must be between 0 and 100%"
+    },
+    {
+      "column": "allocation_factor",
+      "rule": "mustBeInRange",
+      "params": {
+        "min": 0,
+        "max": 2
+      },
+      "severity": "warning",
+      "message": "Allocation factor typically between 0 and 2"
+    }
+  ],
+  
+  "qualityRules": {
+    "deduplicateBy": ["well_name", "geological_horizon", "date_stamp"],
+    "filterCondition": "actual_oil_rate_m3 IS NOT NULL OR actual_water_rate_m3 IS NOT NULL OR actual_gas_rate_m3 IS NOT NULL",
+    "sortBy": [
+      { "column": "well_name", "order": "asc" },
+      { "column": "date_stamp", "order": "desc" }
+    ]
+  },
+  
+  "executionHints": {
+    "partitionBy": ["platform_name", "date_stamp"],
+    "cacheIntermediates": true,
+    "broadcastTables": ["well_info", "areal_allocation_factors"],
+    "parallelism": 8
+  },
+  
+  "lineage": {
+    "sourceFiles": ["daily_production.csv", "well_info.csv", "areal_allocation_factors.csv"],
+    "sourceTables": ["daily_production", "well_info", "areal_allocation_factors"],
+    "mappingEngineVersion": "2.0.0",
+    "kgVersion": "3.0.0",
+    "generatedAt": "2024-12-04T10:00:00Z",
+    "generatedBy": "DeclarativePipelineGenerator"
+  }
+}

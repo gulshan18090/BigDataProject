@@ -1,0 +1,792 @@
+{
+  "version": "1.0",
+  "description": "Comprehensive World Data Schema - Demographics, Health, Energy, Education",
+  "tableRelationships": [
+    {
+      "leftTable": "country_master",
+      "rightTable": "happiness_index",
+      "joinKeys": ["country"],
+      "joinType": "left",
+      "description": "Country master to happiness metrics"
+    },
+    {
+      "leftTable": "country_master",
+      "rightTable": "life_expectancy",
+      "joinKeys": ["country"],
+      "joinType": "left",
+      "description": "Country master to health indicators"
+    },
+    {
+      "leftTable": "country_master",
+      "rightTable": "world_energy",
+      "joinKeys": ["country"],
+      "joinType": "left",
+      "description": "Country master to energy consumption"
+    },
+    {
+      "leftTable": "country_master",
+      "rightTable": "population_stats",
+      "joinKeys": ["country"],
+      "joinType": "left",
+      "description": "Country master to population data"
+    }
+  ],
+  "schemas": {
+    "country_master": {
+      "name": "Country Master",
+      "description": "Master reference data for countries with geographic and economic indicators",
+      "domain": "master_data",
+      "tableRole": "dimension",
+      "primaryKeys": ["country"],
+      "columns": {
+        "country": {
+          "type": "STRING",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Country name",
+          "aliases": ["Country", "Country/Territory", "Short Name"],
+          "keywords": ["nation", "state", "territory"]
+        },
+        "country_code": {
+          "type": "STRING",
+          "description": "ISO 3-letter country code",
+          "aliases": ["CCA3", "iso_code", "Country Code"],
+          "patterns": ["^[A-Z]{3}$"]
+        },
+        "region": {
+          "type": "STRING",
+          "description": "Geographic region",
+          "aliases": ["Region", "Continent"],
+          "keywords": ["continent", "area", "zone"]
+        },
+        "capital": {
+          "type": "STRING",
+          "description": "Capital city",
+          "aliases": ["Capital"]
+        },
+        "population": {
+          "type": "INTEGER",
+          "description": "Current population",
+          "aliases": ["Population", "2022 Population"],
+          "unit": "people"
+        },
+        "area_sq_mi": {
+          "type": "FLOAT",
+          "description": "Land area in square miles",
+          "aliases": ["Area (sq. mi.)", "Area (km²)"],
+          "unit": "square_miles",
+          "unitConversions": {
+            "square_kilometers": {
+              "factor": 2.58999,
+              "formula": "value * 2.58999"
+            }
+          }
+        },
+        "pop_density": {
+          "type": "FLOAT",
+          "description": "Population density per square mile",
+          "aliases": ["Pop. Density (per sq. mi.)", "Density (per km²)"],
+          "unit": "people_per_sq_mi"
+        },
+        "coastline_ratio": {
+          "type": "FLOAT",
+          "description": "Coastline to area ratio",
+          "aliases": ["Coastline (coast/area ratio)"]
+        },
+        "net_migration": {
+          "type": "FLOAT",
+          "description": "Net migration rate",
+          "aliases": ["Net migration"]
+        },
+        "gdp_per_capita": {
+          "type": "FLOAT",
+          "description": "GDP per capita in USD",
+          "aliases": ["GDP ($ per capita)", "gdp"],
+          "unit": "usd",
+          "keywords": ["income", "wealth", "economic"]
+        },
+        "literacy_rate": {
+          "type": "FLOAT",
+          "description": "Literacy rate as percentage",
+          "aliases": ["Literacy (%)"],
+          "unit": "percent",
+          "range": { "min": 0, "max": 100 }
+        },
+        "birthrate": {
+          "type": "FLOAT",
+          "description": "Birth rate per 1000",
+          "aliases": ["Birthrate"],
+          "unit": "per_1000"
+        },
+        "deathrate": {
+          "type": "FLOAT",
+          "description": "Death rate per 1000",
+          "aliases": ["Deathrate"],
+          "unit": "per_1000"
+        },
+        "infant_mortality": {
+          "type": "FLOAT",
+          "description": "Infant mortality per 1000 births",
+          "aliases": ["Infant mortality (per 1000 births)", "infant deaths"],
+          "unit": "per_1000_births"
+        },
+        "climate": {
+          "type": "INTEGER",
+          "description": "Climate classification code",
+          "aliases": ["Climate"]
+        },
+        "agriculture_pct": {
+          "type": "FLOAT",
+          "description": "Agriculture sector as % of economy",
+          "aliases": ["Agriculture"],
+          "unit": "percent"
+        },
+        "industry_pct": {
+          "type": "FLOAT",
+          "description": "Industry sector as % of economy",
+          "aliases": ["Industry"],
+          "unit": "percent"
+        },
+        "service_pct": {
+          "type": "FLOAT",
+          "description": "Service sector as % of economy",
+          "aliases": ["Service"],
+          "unit": "percent"
+        }
+      }
+    },
+    "happiness_index": {
+      "name": "World Happiness Index",
+      "description": "Annual happiness scores and contributing factors by country",
+      "domain": "social_indicators",
+      "tableRole": "fact_temporal",
+      "grain": "1 row per (Country, Year)",
+      "primaryKeys": ["country", "year"],
+      "foreignKeys": [
+        {
+          "columns": ["country"],
+          "refTable": "country_master",
+          "refColumns": ["country"]
+        }
+      ],
+      "columns": {
+        "country": {
+          "type": "STRING",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Country name",
+          "aliases": ["Country"]
+        },
+        "year": {
+          "type": "INTEGER",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Year of measurement",
+          "aliases": ["Year"],
+          "range": { "min": 2000, "max": 2030 }
+        },
+        "region": {
+          "type": "STRING",
+          "description": "Geographic region",
+          "aliases": ["Region"]
+        },
+        "happiness_rank": {
+          "type": "INTEGER",
+          "description": "Global happiness ranking",
+          "aliases": ["Happiness Rank", "Rank"],
+          "keywords": ["ranking", "position"]
+        },
+        "happiness_score": {
+          "type": "FLOAT",
+          "description": "Overall happiness score (0-10)",
+          "aliases": ["Happiness Score", "Score"],
+          "range": { "min": 0, "max": 10 },
+          "keywords": ["wellbeing", "satisfaction"]
+        },
+        "gdp_per_capita": {
+          "type": "FLOAT",
+          "description": "Economic production contribution to happiness",
+          "aliases": ["Economy (GDP per Capita)", "GDP per capita"],
+          "keywords": ["economic", "wealth"]
+        },
+        "family": {
+          "type": "FLOAT",
+          "description": "Family support contribution to happiness",
+          "aliases": ["Family", "Social support"],
+          "keywords": ["social", "support"]
+        },
+        "health_life_expectancy": {
+          "type": "FLOAT",
+          "description": "Health and life expectancy contribution",
+          "aliases": ["Health (Life Expectancy)", "Healthy life expectancy"],
+          "keywords": ["health", "longevity"]
+        },
+        "freedom": {
+          "type": "FLOAT",
+          "description": "Freedom to make life choices",
+          "aliases": ["Freedom"],
+          "keywords": ["liberty", "choice"]
+        },
+        "trust_government": {
+          "type": "FLOAT",
+          "description": "Trust in government / corruption perception",
+          "aliases": ["Trust (Government Corruption)", "Perceptions of corruption"],
+          "keywords": ["corruption", "trust"]
+        },
+        "generosity": {
+          "type": "FLOAT",
+          "description": "Generosity score",
+          "aliases": ["Generosity"],
+          "keywords": ["charity", "giving"]
+        },
+        "dystopia_residual": {
+          "type": "FLOAT",
+          "description": "Residual happiness not explained by other factors",
+          "aliases": ["Dystopia Residual"]
+        }
+      }
+    },
+    "life_expectancy": {
+      "name": "Life Expectancy & Health Indicators",
+      "description": "Annual health metrics including life expectancy, mortality, diseases, and healthcare expenditure",
+      "domain": "health",
+      "tableRole": "fact_temporal",
+      "grain": "1 row per (Country, Year)",
+      "primaryKeys": ["country", "year"],
+      "foreignKeys": [
+        {
+          "columns": ["country"],
+          "refTable": "country_master",
+          "refColumns": ["country"]
+        }
+      ],
+      "columns": {
+        "country": {
+          "type": "STRING",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Country name",
+          "aliases": ["Country"]
+        },
+        "year": {
+          "type": "INTEGER",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Year of measurement",
+          "aliases": ["Year"]
+        },
+        "status": {
+          "type": "STRING",
+          "description": "Development status (Developed/Developing)",
+          "aliases": ["Status"],
+          "allowedValues": ["Developed", "Developing"]
+        },
+        "life_expectancy": {
+          "type": "FLOAT",
+          "description": "Average life expectancy in years",
+          "aliases": ["Life expectancy", "Life expectancy "],
+          "unit": "years",
+          "keywords": ["longevity", "lifespan"]
+        },
+        "adult_mortality": {
+          "type": "INTEGER",
+          "description": "Adult mortality rate per 1000",
+          "aliases": ["Adult Mortality"],
+          "unit": "per_1000"
+        },
+        "infant_deaths": {
+          "type": "INTEGER",
+          "description": "Number of infant deaths",
+          "aliases": ["infant deaths"],
+          "keywords": ["child", "mortality"]
+        },
+        "under_five_deaths": {
+          "type": "INTEGER",
+          "description": "Deaths of children under 5 years",
+          "aliases": ["under-five deaths"],
+          "keywords": ["child", "mortality"]
+        },
+        "alcohol_consumption": {
+          "type": "FLOAT",
+          "description": "Alcohol consumption per capita",
+          "aliases": ["Alcohol"],
+          "unit": "liters_per_capita"
+        },
+        "health_expenditure_pct": {
+          "type": "FLOAT",
+          "description": "Healthcare expenditure as % of GDP",
+          "aliases": ["percentage expenditure", "Total expenditure"],
+          "unit": "percent"
+        },
+        "hepatitis_b_immunization": {
+          "type": "FLOAT",
+          "description": "Hepatitis B immunization coverage %",
+          "aliases": ["Hepatitis B"],
+          "unit": "percent"
+        },
+        "measles_cases": {
+          "type": "INTEGER",
+          "description": "Number of measles cases",
+          "aliases": ["Measles", "Measles "]
+        },
+        "bmi": {
+          "type": "FLOAT",
+          "description": "Average Body Mass Index",
+          "aliases": ["BMI", " BMI "],
+          "keywords": ["weight", "health"]
+        },
+        "polio_immunization": {
+          "type": "FLOAT",
+          "description": "Polio immunization coverage %",
+          "aliases": ["Polio"],
+          "unit": "percent"
+        },
+        "diphtheria_immunization": {
+          "type": "FLOAT",
+          "description": "Diphtheria immunization coverage %",
+          "aliases": ["Diphtheria", "Diphtheria "],
+          "unit": "percent"
+        },
+        "hiv_aids_prevalence": {
+          "type": "FLOAT",
+          "description": "HIV/AIDS prevalence rate",
+          "aliases": ["HIV/AIDS"],
+          "unit": "percent"
+        },
+        "gdp": {
+          "type": "FLOAT",
+          "description": "Gross Domestic Product",
+          "aliases": ["GDP"],
+          "unit": "usd"
+        },
+        "population": {
+          "type": "INTEGER",
+          "description": "Population count",
+          "aliases": ["Population"],
+          "unit": "people"
+        },
+        "thinness_1_19_years": {
+          "type": "FLOAT",
+          "description": "Prevalence of thinness among 1-19 year olds",
+          "aliases": ["thinness  1-19 years", "thinness 1-19 years"],
+          "unit": "percent"
+        },
+        "thinness_5_9_years": {
+          "type": "FLOAT",
+          "description": "Prevalence of thinness among 5-9 year olds",
+          "aliases": ["thinness 5-9 years"],
+          "unit": "percent"
+        },
+        "income_composition": {
+          "type": "FLOAT",
+          "description": "Income composition of resources (HDI component)",
+          "aliases": ["Income composition of resources"]
+        },
+        "schooling": {
+          "type": "FLOAT",
+          "description": "Average years of schooling",
+          "aliases": ["Schooling"],
+          "unit": "years"
+        }
+      }
+    },
+    "world_energy": {
+      "name": "World Energy Consumption",
+      "description": "Comprehensive energy consumption, production, and emissions data by country and year",
+      "domain": "energy_environment",
+      "tableRole": "fact_temporal",
+      "grain": "1 row per (Country, Year)",
+      "primaryKeys": ["country", "year"],
+      "foreignKeys": [
+        {
+          "columns": ["country"],
+          "refTable": "country_master",
+          "refColumns": ["country"]
+        }
+      ],
+      "columns": {
+        "country": {
+          "type": "STRING",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Country name",
+          "aliases": ["country"]
+        },
+        "year": {
+          "type": "INTEGER",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Year of measurement",
+          "aliases": ["year"]
+        },
+        "iso_code": {
+          "type": "STRING",
+          "description": "ISO country code",
+          "aliases": ["iso_code"]
+        },
+        "population": {
+          "type": "INTEGER",
+          "description": "Population",
+          "aliases": ["population"]
+        },
+        "gdp": {
+          "type": "FLOAT",
+          "description": "GDP in USD",
+          "aliases": ["gdp"],
+          "unit": "usd"
+        },
+        "coal_consumption": {
+          "type": "FLOAT",
+          "description": "Coal consumption in TWh",
+          "aliases": ["coal_consumption"],
+          "unit": "twh",
+          "keywords": ["fossil", "energy"]
+        },
+        "coal_production": {
+          "type": "FLOAT",
+          "description": "Coal production in TWh",
+          "aliases": ["coal_production"],
+          "unit": "twh"
+        },
+        "gas_consumption": {
+          "type": "FLOAT",
+          "description": "Natural gas consumption in TWh",
+          "aliases": ["gas_consumption"],
+          "unit": "twh"
+        },
+        "gas_production": {
+          "type": "FLOAT",
+          "description": "Natural gas production in TWh",
+          "aliases": ["gas_production"],
+          "unit": "twh"
+        },
+        "oil_consumption": {
+          "type": "FLOAT",
+          "description": "Oil consumption in TWh",
+          "aliases": ["oil_consumption"],
+          "unit": "twh"
+        },
+        "oil_production": {
+          "type": "FLOAT",
+          "description": "Oil production in TWh",
+          "aliases": ["oil_production"],
+          "unit": "twh"
+        },
+        "biofuel_consumption": {
+          "type": "FLOAT",
+          "description": "Biofuel consumption in TWh",
+          "aliases": ["biofuel_consumption"],
+          "unit": "twh",
+          "keywords": ["renewable", "green"]
+        },
+        "hydro_consumption": {
+          "type": "FLOAT",
+          "description": "Hydroelectric consumption in TWh",
+          "aliases": ["hydro_consumption"],
+          "unit": "twh",
+          "keywords": ["renewable", "clean"]
+        },
+        "nuclear_consumption": {
+          "type": "FLOAT",
+          "description": "Nuclear energy consumption in TWh",
+          "aliases": ["nuclear_consumption"],
+          "unit": "twh"
+        },
+        "solar_consumption": {
+          "type": "FLOAT",
+          "description": "Solar energy consumption in TWh",
+          "aliases": ["solar_consumption"],
+          "unit": "twh",
+          "keywords": ["renewable", "solar"]
+        },
+        "wind_consumption": {
+          "type": "FLOAT",
+          "description": "Wind energy consumption in TWh",
+          "aliases": ["wind_consumption"],
+          "unit": "twh",
+          "keywords": ["renewable", "wind"]
+        },
+        "fossil_fuel_consumption": {
+          "type": "FLOAT",
+          "description": "Total fossil fuel consumption in TWh",
+          "aliases": ["fossil_fuel_consumption"],
+          "unit": "twh"
+        },
+        "renewables_consumption": {
+          "type": "FLOAT",
+          "description": "Total renewable energy consumption in TWh",
+          "aliases": ["renewables_consumption"],
+          "unit": "twh",
+          "keywords": ["green", "clean", "sustainable"]
+        },
+        "low_carbon_consumption": {
+          "type": "FLOAT",
+          "description": "Low-carbon energy consumption in TWh",
+          "aliases": ["low_carbon_consumption"],
+          "unit": "twh"
+        },
+        "primary_energy_consumption": {
+          "type": "FLOAT",
+          "description": "Total primary energy consumption in TWh",
+          "aliases": ["primary_energy_consumption"],
+          "unit": "twh"
+        },
+        "energy_per_capita": {
+          "type": "FLOAT",
+          "description": "Energy consumption per capita",
+          "aliases": ["energy_per_capita"],
+          "unit": "kwh_per_person"
+        },
+        "energy_per_gdp": {
+          "type": "FLOAT",
+          "description": "Energy intensity (energy per GDP)",
+          "aliases": ["energy_per_gdp"]
+        },
+        "electricity_generation": {
+          "type": "FLOAT",
+          "description": "Total electricity generation in TWh",
+          "aliases": ["electricity_generation"],
+          "unit": "twh"
+        },
+        "electricity_demand": {
+          "type": "FLOAT",
+          "description": "Total electricity demand in TWh",
+          "aliases": ["electricity_demand"],
+          "unit": "twh"
+        },
+        "carbon_intensity_elec": {
+          "type": "FLOAT",
+          "description": "Carbon intensity of electricity",
+          "aliases": ["carbon_intensity_elec"],
+          "unit": "gco2_per_kwh"
+        },
+        "greenhouse_gas_emissions": {
+          "type": "FLOAT",
+          "description": "Total greenhouse gas emissions",
+          "aliases": ["greenhouse_gas_emissions"],
+          "unit": "mt_co2e",
+          "keywords": ["climate", "carbon", "emissions"]
+        },
+        "coal_share_energy": {
+          "type": "FLOAT",
+          "description": "Coal share of total energy %",
+          "aliases": ["coal_share_energy"],
+          "unit": "percent"
+        },
+        "gas_share_energy": {
+          "type": "FLOAT",
+          "description": "Gas share of total energy %",
+          "aliases": ["gas_share_energy"],
+          "unit": "percent"
+        },
+        "oil_share_energy": {
+          "type": "FLOAT",
+          "description": "Oil share of total energy %",
+          "aliases": ["oil_share_energy"],
+          "unit": "percent"
+        },
+        "fossil_share_energy": {
+          "type": "FLOAT",
+          "description": "Fossil fuels share of total energy %",
+          "aliases": ["fossil_share_energy"],
+          "unit": "percent"
+        },
+        "renewables_share_energy": {
+          "type": "FLOAT",
+          "description": "Renewables share of total energy %",
+          "aliases": ["renewables_share_energy"],
+          "unit": "percent"
+        },
+        "low_carbon_share_energy": {
+          "type": "FLOAT",
+          "description": "Low-carbon share of total energy %",
+          "aliases": ["low_carbon_share_energy"],
+          "unit": "percent"
+        }
+      }
+    },
+    "population_stats": {
+      "name": "World Population Statistics",
+      "description": "Historical and projected population data by country with growth rates and density",
+      "domain": "demographics",
+      "tableRole": "fact_temporal",
+      "grain": "1 row per Country",
+      "primaryKeys": ["country"],
+      "foreignKeys": [
+        {
+          "columns": ["country"],
+          "refTable": "country_master",
+          "refColumns": ["country"]
+        }
+      ],
+      "columns": {
+        "rank": {
+          "type": "INTEGER",
+          "description": "Population ranking",
+          "aliases": ["Rank"]
+        },
+        "country": {
+          "type": "STRING",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Country name",
+          "aliases": ["Country/Territory", "Country"]
+        },
+        "country_code": {
+          "type": "STRING",
+          "description": "3-letter country code",
+          "aliases": ["CCA3"]
+        },
+        "capital": {
+          "type": "STRING",
+          "description": "Capital city",
+          "aliases": ["Capital"]
+        },
+        "continent": {
+          "type": "STRING",
+          "description": "Continent",
+          "aliases": ["Continent"]
+        },
+        "population_2022": {
+          "type": "INTEGER",
+          "description": "Population in 2022",
+          "aliases": ["2022 Population"],
+          "unit": "people"
+        },
+        "population_2020": {
+          "type": "INTEGER",
+          "description": "Population in 2020",
+          "aliases": ["2020 Population"],
+          "unit": "people"
+        },
+        "population_2015": {
+          "type": "INTEGER",
+          "description": "Population in 2015",
+          "aliases": ["2015 Population"],
+          "unit": "people"
+        },
+        "population_2010": {
+          "type": "INTEGER",
+          "description": "Population in 2010",
+          "aliases": ["2010 Population"],
+          "unit": "people"
+        },
+        "population_2000": {
+          "type": "INTEGER",
+          "description": "Population in 2000",
+          "aliases": ["2000 Population"],
+          "unit": "people"
+        },
+        "population_1990": {
+          "type": "INTEGER",
+          "description": "Population in 1990",
+          "aliases": ["1990 Population"],
+          "unit": "people"
+        },
+        "population_1980": {
+          "type": "INTEGER",
+          "description": "Population in 1980",
+          "aliases": ["1980 Population"],
+          "unit": "people"
+        },
+        "population_1970": {
+          "type": "INTEGER",
+          "description": "Population in 1970",
+          "aliases": ["1970 Population"],
+          "unit": "people"
+        },
+        "area_sq_km": {
+          "type": "INTEGER",
+          "description": "Land area in square kilometers",
+          "aliases": ["Area (km²)"],
+          "unit": "square_kilometers"
+        },
+        "density_per_sq_km": {
+          "type": "FLOAT",
+          "description": "Population density per square kilometer",
+          "aliases": ["Density (per km²)"],
+          "unit": "people_per_sq_km"
+        },
+        "growth_rate": {
+          "type": "FLOAT",
+          "description": "Annual population growth rate",
+          "aliases": ["Growth Rate"],
+          "unit": "decimal"
+        },
+        "world_population_percentage": {
+          "type": "FLOAT",
+          "description": "Percentage of world population",
+          "aliases": ["World Population Percentage"],
+          "unit": "percent"
+        }
+      }
+    },
+    "education_stats": {
+      "name": "Education Statistics",
+      "description": "Educational indicators and statistics by country",
+      "domain": "education",
+      "tableRole": "dimension",
+      "primaryKeys": ["country_code"],
+      "columns": {
+        "country_code": {
+          "type": "STRING",
+          "required": true,
+          "isPrimaryKey": true,
+          "description": "Country code",
+          "aliases": ["Country Code"]
+        },
+        "short_name": {
+          "type": "STRING",
+          "description": "Short country name",
+          "aliases": ["Short Name"]
+        },
+        "table_name": {
+          "type": "STRING",
+          "description": "Table display name",
+          "aliases": ["Table Name"]
+        },
+        "long_name": {
+          "type": "STRING",
+          "description": "Official country name",
+          "aliases": ["Long Name"]
+        },
+        "alpha_2_code": {
+          "type": "STRING",
+          "description": "2-letter ISO code",
+          "aliases": ["2-alpha code"]
+        },
+        "region": {
+          "type": "STRING",
+          "description": "Geographic region",
+          "aliases": ["Region"]
+        },
+        "income_group": {
+          "type": "STRING",
+          "description": "World Bank income classification",
+          "aliases": ["Income Group"],
+          "allowedValues": ["Low income", "Lower middle income", "Upper middle income", "High income: nonOECD", "High income: OECD"]
+        },
+        "currency_unit": {
+          "type": "STRING",
+          "description": "National currency",
+          "aliases": ["Currency Unit"]
+        },
+        "latest_population_census": {
+          "type": "STRING",
+          "description": "Year of latest population census",
+          "aliases": ["Latest population census"]
+        },
+        "national_accounts_base_year": {
+          "type": "STRING",
+          "description": "Base year for national accounts",
+          "aliases": ["National accounts base year"]
+        },
+        "special_notes": {
+          "type": "STRING",
+          "description": "Special notes about the country data",
+          "aliases": ["Special Notes"]
+        }
+      }
+    }
+  }
+}

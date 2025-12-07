@@ -1,0 +1,21 @@
+{
+  "dataPaths": {
+    "oilAndGas": "../masked-data",
+    "worldData": "../world_data"
+  },
+  "defaultDomain": "worldData",
+  "availableDomains": [
+    {
+      "id": "oilAndGas",
+      "name": "Oil & Gas Production",
+      "description": "Production, reservoir engineering, and well data",
+      "schemaFile": "canonicalSchemas.json"
+    },
+    {
+      "id": "worldData",
+      "name": "World Data",
+      "description": "Demographics, health, energy, happiness, and population statistics",
+      "schemaFile": "worldDataSchemas.json"
+    }
+  ]
+}

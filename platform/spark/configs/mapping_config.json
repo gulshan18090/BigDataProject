@@ -1,0 +1,28 @@
+{
+  "sources": [
+    {
+      "source_id": "well_sensor_A",
+      "domain": "WellMeasurement",
+      "mappings": {
+        "measurement_id": "concat(sensor_id, '_', timestamp)",
+        "well_id": "sensor_id",
+        "timestamp_utc": "to_timestamp(timestamp)",
+        "pressure_bar": "psi_to_bar(pressure_psi)",
+        "temperature_c": "temp_f",
+        "flow_rate_m3_h": "flow_rate"
+      }
+    },
+    {
+      "source_id": "fleet_gps_v1",
+      "domain": "GPSPosition",
+      "mappings": {
+        "position_id": "uuid()",
+        "asset_id": "vehicle_id",
+        "timestamp_utc": "to_timestamp(ts)",
+        "latitude": "lat",
+        "longitude": "lon",
+        "speed_kmh": "speed * 1.60934"
+      }
+    }
+  ]
+}

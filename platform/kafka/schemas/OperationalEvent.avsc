@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "OperationalEvent",
+  "namespace": "com.industrial.data",
+  "fields": [
+    {"name": "event_id", "type": "string"},
+    {"name": "entity_type", "type": "string"},
+    {"name": "entity_id", "type": "string"},
+    {"name": "event_type", "type": "string"},
+    {"name": "event_timestamp_utc", "type": "long", "logicalType": "timestamp-millis"},
+    {"name": "payload", "type": ["null", "string"], "default": null},
+    {"name": "source_system", "type": "string"},
+    {"name": "ingest_time", "type": "long", "logicalType": "timestamp-millis"}
+  ]
+}

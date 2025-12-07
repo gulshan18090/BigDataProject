@@ -1,0 +1,5 @@
+{
+  "name": "SchemaForge",
+  "description": "A visual schema mapping tool using a node-connector interface. Upload source and target CSVs, drag to map columns, apply transformations, and generate unified SQL.",
+  "requestFramePermissions": []
+}

@@ -1,0 +1,15 @@
+{
+  "type": "record",
+  "name": "WellMeasurement",
+  "namespace": "com.industrial.data",
+  "fields": [
+    {"name": "measurement_id", "type": "string"},
+    {"name": "well_id", "type": "string"},
+    {"name": "timestamp_utc", "type": "long", "logicalType": "timestamp-millis"},
+    {"name": "pressure_bar", "type": ["null", "double"], "default": null},
+    {"name": "temperature_c", "type": ["null", "double"], "default": null},
+    {"name": "flow_rate_m3_h", "type": ["null", "double"], "default": null},
+    {"name": "source_system", "type": "string"},
+    {"name": "ingest_time", "type": "long", "logicalType": "timestamp-millis"}
+  ]
+}
