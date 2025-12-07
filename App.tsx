@@ -338,9 +338,10 @@ const App: React.FC = () => {
   // Auto-run analysis when navigating to Insights step
   useEffect(() => {
     if (step === Step.INSIGHTS && !integratedResult && !isAnalyzing) {
+      console.log('[App] Auto-running integrated analysis...');
       runIntegratedAnalysis();
     }
-  }, [step]);
+  }, [step, integratedResult, isAnalyzing]);
 
   // Handler for applying recommendations
   const handleApplyRecommendation = (rec: SmartRecommendation) => {

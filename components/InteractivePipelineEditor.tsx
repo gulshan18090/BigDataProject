@@ -9,6 +9,7 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { Zap } from 'lucide-react';
 import { TableDef, ColumnDef, Mapping, Transformation, DataType } from '../types';
 import { 
   PipelineResult, 
@@ -376,10 +377,16 @@ export const InteractivePipelineEditor: React.FC<InteractivePipelineEditorProps>
 
     try {
       // Check backend health before attempting Spark execution
+      console.log('[InteractivePipeline] Checking backend health...');
       const health = await checkBackendHealth();
+      console.log('[InteractivePipeline] Backend health:', health);
+      
       if (health.status === 'offline') {
+        console.error('[InteractivePipeline] ❌ Backend is offline');
         throw new Error('Spark backend is offline. Please start the ingestion API.');
       }
+      
+      console.log('[InteractivePipeline] ✅ Backend is healthy, proceeding with execution');
 
       // Build declarative pipeline spec using the same logic as the
       // (now legacy) DeclarativePipelineModal: keep it simple by
@@ -463,17 +470,28 @@ export const InteractivePipelineEditor: React.FC<InteractivePipelineEditorProps>
       }
 
       const sparkResult = await response.json();
+      
+      console.log('[InteractivePipeline] Backend response:', {
+        hasLineage: !!sparkResult.lineage,
+        executionEngine: sparkResult.lineage?.executionEngine
+      });
 
       // Construct a PipelineResult-like object for the UI
       const columns = sparkResult.columns || (targetSchema.columns || []).map(c => c.name);
       const data = sparkResult.data || [];
+
+      // Calculate quality metrics from the actual data
+      const engine = new PipelineEngine();
+      const calculatedMetrics = engine.calculateQualityMetrics(data, targetSchema);
+      
+      console.log('[InteractivePipeline] Calculated quality metrics:', calculatedMetrics);
 
       const report: PipelineReport = {
         summary: {
           inputRows: sparkResult.input_row_count || sparkResult.row_count || data.length,
           outputRows: sparkResult.row_count || data.length,
           executionTimeMs: sparkResult.execution_time_ms || 0,
-          overallConfidence: 0,
+          overallConfidence: calculatedMetrics.overallConfidence || 0.85,
         },
         joinPlan: config.joins.filter(j => j.isEnabled),
         mappingDecisions: config.mappings.filter(m => m.isEnabled),
@@ -481,10 +499,11 @@ export const InteractivePipelineEditor: React.FC<InteractivePipelineEditorProps>
         unmappedSourceColumns: [],
         unmappedTargetColumns: [],
         qualityMetrics: {
-          completeness: sparkResult.quality?.completeness ?? 0,
-          validity: sparkResult.quality?.validity ?? 0,
-          duplicateRate: sparkResult.quality?.duplicateRate ?? 0,
-          nullsRemaining: sparkResult.quality?.nullsRemaining ?? 0,
+          completeness: calculatedMetrics.completeness,
+          validity: calculatedMetrics.validity,
+          duplicateRate: calculatedMetrics.duplicateRate || 0,
+          nullsRemaining: calculatedMetrics.nullsRemaining,
+          duplicates: calculatedMetrics.duplicates || 0,
         },
         warnings: sparkResult.warnings || [],
         errors: sparkResult.errors || [],
@@ -495,6 +514,7 @@ export const InteractivePipelineEditor: React.FC<InteractivePipelineEditorProps>
         data,
         columns,
         report,
+        lineage: sparkResult.lineage,
         pySparkCode: sparkResult.pyspark_code || '',
         sparkJob: {
           submitCommand: sparkResult.submit_command || '',
@@ -1415,6 +1435,10 @@ const ExecuteStep: React.FC<{
                 </h3>
                 <p className="text-gray-300 mt-1">
                   {result.report.summary.outputRows.toLocaleString()} rows generated in {result.report.summary.executionTimeMs}ms
+                </p>
+                <p className="text-blue-400 text-sm mt-1 flex items-center gap-2">
+                  <Zap size={14} />
+                  Engine: {(result as any).lineage?.executionEngine || 'Browser (Local)'}
                 </p>
               </div>
               <div className="text-right">

@@ -2238,9 +2238,12 @@ async def execute_pipeline(request: DeclarativePipelineRequest):
             )
         
         # Execute pipeline
+        execution_engine = None
         if HAS_SPARK:
+            execution_engine = "Apache Spark"
             result = await execute_pipeline_spark(spec, input_paths, preview_limit if mode == "preview" else None)
         elif HAS_DUCKDB:
+            execution_engine = "DuckDB"
             warnings.append("Spark unavailable, using DuckDB for execution")
             result = await execute_pipeline_duckdb(spec, input_paths, preview_limit if mode == "preview" else None)
         else:
@@ -2259,6 +2262,7 @@ async def execute_pipeline(request: DeclarativePipelineRequest):
             'executedAt': datetime.utcnow().isoformat(),
             'executionTimeMs': exec_time,
             'mode': mode,
+            'executionEngine': execution_engine,
             'sourceTables': [t.get('name') for t in spec.get('sourceTables', [])],
             'targetTable': spec.get('targetTable'),
             'rowsProcessed': len(data),

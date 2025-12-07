@@ -488,6 +488,13 @@ export interface CleaningAction {
   rowsAffected: number;
 }
 
+export interface QualityMetrics {
+  completeness: number;
+  validity: number;
+  duplicates: number;
+  nullsRemaining: number;
+}
+
 export interface PipelineReport {
   // Summary
   summary: {
@@ -512,12 +519,7 @@ export interface PipelineReport {
   errors: string[];
   
   // Data Quality
-  qualityMetrics: {
-    completeness: number;
-    validity: number;
-    duplicates: number;
-    nullsRemaining: number;
-  };
+  qualityMetrics: QualityMetrics;
 }
 
 export interface PipelineResult {
@@ -1426,6 +1428,55 @@ export class PipelineEngine {
       });
 
       console.log(`[Pipeline] Join stats: ${matchCount} matched, ${noMatchCount} unmatched (dropped)`);
+      
+      // FALLBACK: If composite join failed (0 matches), try best single key
+      if (newMerged.length === 0 && joins.length > 1) {
+        console.warn(`[Pipeline] ⚠️ Composite join failed (0 matches). Trying best single join key...`);
+        
+        // Use the join with highest confidence (first in sorted list)
+        const bestJoin = joins[0];
+        const singleLeftKey = [bestJoin.leftKey];
+        const singleRightKey = [bestJoin.rightKey];
+        
+        console.log(`[Pipeline] FALLBACK JOIN: ${firstJoin.leftTable}.[${singleLeftKey[0]}] with ${firstJoin.rightTable}.[${singleRightKey[0]}] (confidence: ${Math.round(bestJoin.confidence * 100)}%)`);
+        
+        // Rebuild index with single key
+        rightIndex.clear();
+        rightData.forEach(row => {
+          const key = String(row[singleRightKey[0]] || '').toLowerCase().trim();
+          if (!rightIndex.has(key)) rightIndex.set(key, []);
+          rightIndex.get(key)!.push(row);
+        });
+        
+        // Re-attempt join with single key
+        newMerged.length = 0;
+        matchCount = 0;
+        noMatchCount = 0;
+        
+        mergedData.forEach(leftRow => {
+          const key = String(leftRow[singleLeftKey[0]] || '').toLowerCase().trim();
+          const rightMatches = rightIndex.get(key);
+          
+          if (rightMatches && rightMatches.length > 0) {
+            const limitedMatches = rightMatches.slice(0, 100);
+            limitedMatches.forEach(rightRow => {
+              const merged = { ...leftRow };
+              Object.entries(rightRow).forEach(([col, val]) => {
+                if (col === '_source_table') return;
+                const targetCol = col in merged ? `${col}_joined` : col;
+                merged[targetCol] = val;
+              });
+              newMerged.push(merged);
+              matchCount++;
+            });
+          } else {
+            noMatchCount++;
+          }
+        });
+        
+        console.log(`[Pipeline] Fallback join stats: ${matchCount} matched, ${noMatchCount} unmatched`);
+      }
+      
       mergedData = newMerged;
     }
 
@@ -1786,14 +1837,41 @@ export class PipelineEngine {
   // STEP 5: CALCULATE QUALITY METRICS
   // ==========================================================================
 
-  calculateQualityMetrics(data: Record<string, any>[]): void {
-    if (!this.targetSchema || data.length === 0) return;
+  calculateQualityMetrics(data: Record<string, any>[], targetSchema?: TableDef): QualityMetrics {
+    console.log('[Pipeline] calculateQualityMetrics called with:', {
+      rowCount: data.length,
+      hasTargetSchema: !!targetSchema,
+      targetSchemaColumns: targetSchema?.columns.length || 0,
+      sampleRow: data.length > 0 ? Object.keys(data[0]).slice(0, 5) : []
+    });
+
+    // Initialize with default values
+    const metrics: QualityMetrics = {
+      completeness: 0,
+      validity: 0,
+      duplicates: 0,
+      nullsRemaining: 0
+    };
+
+    if (data.length === 0) {
+      console.warn('[Pipeline] ⚠️ No data to calculate quality metrics!');
+      this.report.qualityMetrics = metrics;
+      return metrics;
+    }
+
+    // If no target schema, analyze all columns in the data
+    const schema = targetSchema || this.targetSchema;
+    const columnsToCheck = schema 
+      ? schema.columns 
+      : Object.keys(data[0]).map(name => ({ name, type: DataType.TEXT }));
+
+    console.log('[Pipeline] Checking', columnsToCheck.length, 'columns across', data.length, 'rows');
 
     let totalCells = 0;
     let nullCells = 0;
     let validCells = 0;
 
-    this.targetSchema.columns.forEach(col => {
+    columnsToCheck.forEach(col => {
       data.forEach(row => {
         totalCells++;
         const val = row[col.name];
@@ -1825,12 +1903,28 @@ export class PipelineEngine {
       seen.add(key);
     });
 
-    this.report.qualityMetrics = {
-      completeness: totalCells > 0 ? (totalCells - nullCells) / totalCells : 0,
-      validity: (totalCells - nullCells) > 0 ? validCells / (totalCells - nullCells) : 0,
+    const completenessValue = totalCells > 0 ? (totalCells - nullCells) / totalCells : 0;
+    const validityValue = (totalCells - nullCells) > 0 ? validCells / (totalCells - nullCells) : 0;
+
+    metrics.completeness = completenessValue;
+    metrics.validity = validityValue;
+    metrics.duplicates = dupes;
+    metrics.nullsRemaining = nullCells;
+
+    // Also update instance report
+    this.report.qualityMetrics = metrics;
+
+    console.log('[Pipeline] ✅ Quality Metrics Calculated:', {
+      totalCells,
+      nullCells,
+      validCells,
+      completeness: Math.round(completenessValue * 100) + '%',
+      validity: Math.round(validityValue * 100) + '%',
       duplicates: dupes,
-      nullsRemaining: nullCells
-    };
+      nulls: nullCells
+    });
+
+    return metrics;
   }
 
   // ==========================================================================
@@ -1856,6 +1950,8 @@ export class PipelineEngine {
 
       // Step 4: Execute merge (now async - may use backend)
       const data = await this.executeMerge(joinPlan, mappings, config.options);
+
+      console.log(`[Pipeline] About to calculate quality metrics for ${data.length} rows`);
 
       // Step 5: Quality metrics
       this.calculateQualityMetrics(data);
