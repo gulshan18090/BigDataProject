@@ -482,7 +482,7 @@ export const InteractivePipelineEditor: React.FC<InteractivePipelineEditorProps>
 
       // Calculate quality metrics from the actual data
       const engine = new PipelineEngine();
-      const calculatedMetrics = engine.calculateQualityMetrics(data, targetSchema);
+      const calculatedMetrics = await engine.calculateQualityMetrics(data, targetSchema);
       
       console.log('[InteractivePipeline] Calculated quality metrics:', calculatedMetrics);
 

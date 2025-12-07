@@ -2810,6 +2810,648 @@ async def validate_pipeline_spec(spec: Dict[str, Any]):
     }
 
 
+# ============================================================================
+# SPARK OPERATIONS FOR LARGE-SCALE PROCESSING
+# ============================================================================
+
+class SparkJoinRequest(BaseModel):
+    """Request to perform JOIN operations using Spark"""
+    left_table: List[Dict[str, Any]]
+    right_table: List[Dict[str, Any]]
+    join_keys: List[Dict[str, str]]  # [{"left": "Country", "right": "Country"}]
+    join_type: str = "inner"  # inner, left, right, outer
+    preview_limit: Optional[int] = None
+
+class SparkJoinResponse(BaseModel):
+    """Response from Spark JOIN operation"""
+    success: bool
+    data: List[Dict[str, Any]]
+    row_count: int
+    execution_time_ms: int
+    engine: str = "Apache Spark"
+    errors: List[str] = []
+
+class SparkCleaningRequest(BaseModel):
+    """Request to perform data cleaning using Spark"""
+    data: List[Dict[str, Any]]
+    operations: Dict[str, Any]  # {"fillNulls": "mean", "deduplicateBy": ["col1"]}
+    column_types: Dict[str, str]  # {"col1": "number", "col2": "string"}
+
+class SparkCleaningResponse(BaseModel):
+    """Response from Spark cleaning operation"""
+    success: bool
+    data: List[Dict[str, Any]]
+    row_count: int
+    cleaning_actions: List[Dict[str, Any]]
+    execution_time_ms: int
+    engine: str = "Apache Spark"
+    errors: List[str] = []
+
+class SparkQualityMetricsRequest(BaseModel):
+    """Request to calculate quality metrics using Spark"""
+    data: List[Dict[str, Any]]
+    target_columns: List[str]
+
+class SparkQualityMetricsResponse(BaseModel):
+    """Response from Spark quality metrics calculation"""
+    success: bool
+    metrics: Dict[str, Any]
+    execution_time_ms: int
+    engine: str = "Apache Spark"
+    errors: List[str] = []
+
+class SparkMappingRequest(BaseModel):
+    """Request to apply mappings using Spark"""
+    data: List[Dict[str, Any]]
+    mappings: List[Dict[str, Any]]  # [{"source": "col1", "target": "col2", "transform": "unit_conversion"}]
+    target_columns: List[str]
+
+class SparkMappingResponse(BaseModel):
+    """Response from Spark mapping operation"""
+    success: bool
+    data: List[Dict[str, Any]]
+    row_count: int
+    execution_time_ms: int
+    engine: str = "Apache Spark"
+    errors: List[str] = []
+
+
+@app.post("/api/spark/join", response_model=SparkJoinResponse)
+async def spark_join_operation(request: SparkJoinRequest):
+    """
+    Perform JOIN operations using Spark for large datasets.
+    Supports composite keys and multiple join types.
+    """
+    start_time = datetime.utcnow()
+    
+    if not HAS_SPARK:
+        # Fallback to DuckDB
+        return await duckdb_join_operation(request, start_time)
+    
+    try:
+        from pyspark.sql import SparkSession
+        from pyspark.sql.functions import col, lower, trim
+        
+        spark = SparkSession.builder.appName("DataJoin").getOrCreate()
+        
+        # Convert to Spark DataFrames
+        left_df = spark.createDataFrame(request.left_table)
+        right_df = spark.createDataFrame(request.right_table)
+        
+        logger.info(f"Spark JOIN: {len(request.left_table)} rows × {len(request.right_table)} rows")
+        
+        # Build join condition with composite keys
+        join_conditions = []
+        for key_pair in request.join_keys:
+            left_key = key_pair.get("left", key_pair.get("leftKey", ""))
+            right_key = key_pair.get("right", key_pair.get("rightKey", ""))
+            
+            # Case-insensitive trimmed comparison
+            left_expr = trim(lower(col(left_key)))
+            right_expr = trim(lower(col(right_key)))
+            join_conditions.append(left_expr == right_expr)
+        
+        # Combine conditions with AND
+        from functools import reduce
+        final_condition = reduce(lambda a, b: a & b, join_conditions) if join_conditions else None
+        
+        if not final_condition:
+            raise ValueError("No valid join keys provided")
+        
+        # Perform join
+        result_df = left_df.join(right_df, final_condition, how=request.join_type)
+        
+        # Apply preview limit if specified
+        if request.preview_limit and request.preview_limit > 0:
+            result_df = result_df.limit(request.preview_limit)
+        
+        # Collect results
+        result_data = [row.asDict() for row in result_df.collect()]
+        row_count = len(result_data)
+        
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        
+        logger.info(f"Spark JOIN complete: {row_count} rows in {exec_time}ms")
+        
+        return SparkJoinResponse(
+            success=True,
+            data=result_data,
+            row_count=row_count,
+            execution_time_ms=exec_time,
+            engine="Apache Spark"
+        )
+        
+    except Exception as e:
+        logger.error(f"Spark JOIN failed: {e}")
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        return SparkJoinResponse(
+            success=False,
+            data=[],
+            row_count=0,
+            execution_time_ms=exec_time,
+            errors=[str(e)]
+        )
+
+
+async def duckdb_join_operation(request: SparkJoinRequest, start_time: datetime):
+    """Fallback JOIN using DuckDB"""
+    if not HAS_DUCKDB:
+        raise HTTPException(status_code=503, detail="No execution engine available")
+    
+    try:
+        conn = duckdb.connect(':memory:')
+        
+        # Register tables
+        conn.register('left_table', request.left_table)
+        conn.register('right_table', request.right_table)
+        
+        # Build join conditions
+        join_conditions = []
+        for key_pair in request.join_keys:
+            left_key = key_pair.get("left", key_pair.get("leftKey", ""))
+            right_key = key_pair.get("right", key_pair.get("rightKey", ""))
+            join_conditions.append(f"LOWER(TRIM(CAST(left_table.\"{left_key}\" AS VARCHAR))) = LOWER(TRIM(CAST(right_table.\"{right_key}\" AS VARCHAR)))")
+        
+        join_clause = " AND ".join(join_conditions) if join_conditions else "1=1"
+        join_type = request.join_type.upper()
+        
+        query = f"""
+            SELECT left_table.*, right_table.*
+            FROM left_table
+            {join_type} JOIN right_table ON {join_clause}
+        """
+        
+        if request.preview_limit:
+            query += f" LIMIT {request.preview_limit}"
+        
+        result_df = conn.execute(query).fetchdf()
+        result_data = result_df.to_dict('records')
+        
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        
+        return SparkJoinResponse(
+            success=True,
+            data=result_data,
+            row_count=len(result_data),
+            execution_time_ms=exec_time,
+            engine="DuckDB"
+        )
+        
+    except Exception as e:
+        logger.error(f"DuckDB JOIN failed: {e}")
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        return SparkJoinResponse(
+            success=False,
+            data=[],
+            row_count=0,
+            execution_time_ms=exec_time,
+            errors=[str(e)]
+        )
+
+
+@app.post("/api/spark/clean", response_model=SparkCleaningResponse)
+async def spark_cleaning_operation(request: SparkCleaningRequest):
+    """
+    Perform data cleaning using Spark (null filling, deduplication, type coercion).
+    """
+    start_time = datetime.utcnow()
+    
+    if not HAS_SPARK:
+        return await duckdb_cleaning_operation(request, start_time)
+    
+    try:
+        from pyspark.sql import SparkSession
+        from pyspark.sql.functions import col, mean, when, trim, lower
+        
+        spark = SparkSession.builder.appName("DataCleaning").getOrCreate()
+        df = spark.createDataFrame(request.data)
+        
+        cleaning_actions = []
+        operations = request.operations
+        
+        # 1. Fill nulls
+        fill_strategy = operations.get("fillNulls", "none")
+        if fill_strategy != "none":
+            numeric_cols = [col_name for col_name, col_type in request.column_types.items() 
+                          if col_type == "number"]
+            
+            if fill_strategy == "zero":
+                for col_name in numeric_cols:
+                    if col_name in df.columns:
+                        df = df.fillna({col_name: 0})
+                        cleaning_actions.append({
+                            "column": col_name,
+                            "action": "Fill nulls with zero",
+                            "rowsAffected": "computed"
+                        })
+            
+            elif fill_strategy == "mean":
+                for col_name in numeric_cols:
+                    if col_name in df.columns:
+                        mean_val = df.select(mean(col(col_name))).first()[0]
+                        if mean_val is not None:
+                            df = df.fillna({col_name: float(mean_val)})
+                            cleaning_actions.append({
+                                "column": col_name,
+                                "action": f"Fill nulls with mean ({mean_val:.2f})",
+                                "rowsAffected": "computed"
+                            })
+        
+        # 2. Deduplicate
+        dedupe_cols = operations.get("deduplicateBy")
+        if dedupe_cols and len(dedupe_cols) > 0:
+            before_count = df.count()
+            df = df.dropDuplicates(dedupe_cols)
+            after_count = df.count()
+            
+            if before_count > after_count:
+                cleaning_actions.append({
+                    "column": ", ".join(dedupe_cols),
+                    "action": "Deduplicate",
+                    "rowsAffected": before_count - after_count
+                })
+        
+        # 3. Type coercion
+        for col_name, col_type in request.column_types.items():
+            if col_name not in df.columns:
+                continue
+            
+            if col_type == "number":
+                df = df.withColumn(col_name, col(col_name).cast("double"))
+            elif col_type == "string":
+                df = df.withColumn(col_name, col(col_name).cast("string"))
+            elif col_type == "boolean":
+                df = df.withColumn(col_name, 
+                    when(lower(trim(col(col_name))).isin(["true", "1", "yes", "y"]), True)
+                    .otherwise(False))
+        
+        # Collect results
+        result_data = [row.asDict() for row in df.collect()]
+        
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        
+        logger.info(f"Spark CLEANING complete: {len(result_data)} rows in {exec_time}ms")
+        
+        return SparkCleaningResponse(
+            success=True,
+            data=result_data,
+            row_count=len(result_data),
+            cleaning_actions=cleaning_actions,
+            execution_time_ms=exec_time,
+            engine="Apache Spark"
+        )
+        
+    except Exception as e:
+        logger.error(f"Spark CLEANING failed: {e}")
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        return SparkCleaningResponse(
+            success=False,
+            data=[],
+            row_count=0,
+            cleaning_actions=[],
+            execution_time_ms=exec_time,
+            errors=[str(e)]
+        )
+
+
+async def duckdb_cleaning_operation(request: SparkCleaningRequest, start_time: datetime):
+    """Fallback cleaning using DuckDB"""
+    if not HAS_DUCKDB:
+        raise HTTPException(status_code=503, detail="No execution engine available")
+    
+    try:
+        conn = duckdb.connect(':memory:')
+        conn.register('data_table', request.data)
+        
+        cleaning_actions = []
+        operations = request.operations
+        
+        # Build cleaning query
+        select_exprs = []
+        for col_name in request.data[0].keys() if request.data else []:
+            col_type = request.column_types.get(col_name, "string")
+            expr = f'"{col_name}"'
+            
+            # Fill nulls
+            fill_strategy = operations.get("fillNulls", "none")
+            if fill_strategy == "zero" and col_type == "number":
+                expr = f'COALESCE({expr}, 0)'
+            elif fill_strategy == "mean" and col_type == "number":
+                mean_val = conn.execute(f'SELECT AVG("{col_name}") FROM data_table').fetchone()[0]
+                if mean_val:
+                    expr = f'COALESCE({expr}, {mean_val})'
+            
+            # Type coercion
+            if col_type == "number":
+                expr = f'CAST({expr} AS DOUBLE)'
+            elif col_type == "boolean":
+                expr = f"LOWER(TRIM(CAST({expr} AS VARCHAR))) IN ('true', '1', 'yes', 'y')"
+            
+            select_exprs.append(f'{expr} AS "{col_name}"')
+        
+        query = f"SELECT {', '.join(select_exprs)} FROM data_table"
+        
+        # Deduplicate
+        dedupe_cols = operations.get("deduplicateBy")
+        if dedupe_cols:
+            distinct_cols = ', '.join([f'"{col}"' for col in dedupe_cols])
+            query = f"SELECT DISTINCT ON ({distinct_cols}) * FROM ({query})"
+        
+        result_df = conn.execute(query).fetchdf()
+        result_data = result_df.to_dict('records')
+        
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        
+        return SparkCleaningResponse(
+            success=True,
+            data=result_data,
+            row_count=len(result_data),
+            cleaning_actions=cleaning_actions,
+            execution_time_ms=exec_time,
+            engine="DuckDB"
+        )
+        
+    except Exception as e:
+        logger.error(f"DuckDB CLEANING failed: {e}")
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        return SparkCleaningResponse(
+            success=False,
+            data=[],
+            row_count=0,
+            cleaning_actions=[],
+            execution_time_ms=exec_time,
+            errors=[str(e)]
+        )
+
+
+@app.post("/api/spark/quality-metrics", response_model=SparkQualityMetricsResponse)
+async def spark_quality_metrics(request: SparkQualityMetricsRequest):
+    """
+    Calculate quality metrics using Spark for large datasets.
+    """
+    start_time = datetime.utcnow()
+    
+    if not HAS_SPARK:
+        return await duckdb_quality_metrics(request, start_time)
+    
+    try:
+        from pyspark.sql import SparkSession
+        from pyspark.sql.functions import col, count, countDistinct, sum as spark_sum, when, isnan
+        
+        spark = SparkSession.builder.appName("QualityMetrics").getOrCreate()
+        df = spark.createDataFrame(request.data)
+        
+        total_rows = df.count()
+        total_cols = len(request.target_columns)
+        total_cells = total_rows * total_cols
+        
+        # Count nulls across all target columns
+        null_exprs = [
+            when(col(col_name).isNull() | isnan(col(col_name)), 1).otherwise(0).alias(f"{col_name}_null")
+            for col_name in request.target_columns if col_name in df.columns
+        ]
+        
+        if null_exprs:
+            null_df = df.select(*null_exprs)
+            null_counts = null_df.agg(*[spark_sum(col(c)).alias(c) for c in null_df.columns]).first()
+            total_nulls = sum(null_counts.asDict().values())
+        else:
+            total_nulls = 0
+        
+        valid_cells = total_cells - total_nulls
+        completeness = valid_cells / total_cells if total_cells > 0 else 0
+        validity = 1.0  # Assume all non-null values are valid
+        
+        # Count duplicates
+        duplicate_count = total_rows - df.dropDuplicates().count()
+        
+        metrics = {
+            "completeness": completeness,
+            "validity": validity,
+            "duplicates": duplicate_count,
+            "nullsRemaining": total_nulls,
+            "totalCells": total_cells,
+            "totalRows": total_rows,
+            "totalColumns": total_cols
+        }
+        
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        
+        logger.info(f"Spark QUALITY METRICS complete in {exec_time}ms")
+        
+        return SparkQualityMetricsResponse(
+            success=True,
+            metrics=metrics,
+            execution_time_ms=exec_time,
+            engine="Apache Spark"
+        )
+        
+    except Exception as e:
+        logger.error(f"Spark QUALITY METRICS failed: {e}")
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        return SparkQualityMetricsResponse(
+            success=False,
+            metrics={},
+            execution_time_ms=exec_time,
+            errors=[str(e)]
+        )
+
+
+async def duckdb_quality_metrics(request: SparkQualityMetricsRequest, start_time: datetime):
+    """Fallback quality metrics using DuckDB"""
+    if not HAS_DUCKDB:
+        raise HTTPException(status_code=503, detail="No execution engine available")
+    
+    try:
+        conn = duckdb.connect(':memory:')
+        conn.register('data_table', request.data)
+        
+        total_rows = len(request.data)
+        total_cols = len(request.target_columns)
+        total_cells = total_rows * total_cols
+        
+        # Count nulls
+        null_exprs = [f'SUM(CASE WHEN "{col}" IS NULL THEN 1 ELSE 0 END)' 
+                      for col in request.target_columns]
+        query = f"SELECT {' + '.join(null_exprs)} AS total_nulls FROM data_table"
+        total_nulls = conn.execute(query).fetchone()[0] or 0
+        
+        valid_cells = total_cells - total_nulls
+        completeness = valid_cells / total_cells if total_cells > 0 else 0
+        
+        # Count duplicates
+        duplicate_count = total_rows - conn.execute("SELECT COUNT(DISTINCT *) FROM data_table").fetchone()[0]
+        
+        metrics = {
+            "completeness": completeness,
+            "validity": 1.0,
+            "duplicates": duplicate_count,
+            "nullsRemaining": total_nulls,
+            "totalCells": total_cells,
+            "totalRows": total_rows,
+            "totalColumns": total_cols
+        }
+        
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        
+        return SparkQualityMetricsResponse(
+            success=True,
+            metrics=metrics,
+            execution_time_ms=exec_time,
+            engine="DuckDB"
+        )
+        
+    except Exception as e:
+        logger.error(f"DuckDB QUALITY METRICS failed: {e}")
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        return SparkQualityMetricsResponse(
+            success=False,
+            metrics={},
+            execution_time_ms=exec_time,
+            errors=[str(e)]
+        )
+
+
+@app.post("/api/spark/mappings", response_model=SparkMappingResponse)
+async def spark_mapping_operation(request: SparkMappingRequest):
+    """
+    Apply column mappings and transformations using Spark.
+    """
+    start_time = datetime.utcnow()
+    
+    if not HAS_SPARK:
+        return await duckdb_mapping_operation(request, start_time)
+    
+    try:
+        from pyspark.sql import SparkSession
+        from pyspark.sql.functions import col, trim, lower, upper, lit, when
+        
+        spark = SparkSession.builder.appName("DataMapping").getOrCreate()
+        df = spark.createDataFrame(request.data)
+        
+        # Initialize output with target columns
+        output_exprs = [lit(i + 1).alias("_row_id") for i in range(1)]
+        
+        for target_col in request.target_columns:
+            output_exprs.append(lit(None).alias(target_col))
+        
+        # Apply mappings
+        for mapping in request.mappings:
+            source_col = mapping.get("sourceColumn", mapping.get("source", ""))
+            target_col = mapping.get("targetColumn", mapping.get("target", ""))
+            transform_type = mapping.get("transformation", {}).get("type") if isinstance(mapping.get("transformation"), dict) else None
+            
+            if source_col not in df.columns:
+                continue
+            
+            expr = col(source_col)
+            
+            # Apply transformation
+            if transform_type == "unit_conversion":
+                expression = mapping.get("transformation", {}).get("expression", "")
+                if "bara" in expression.lower() and "psia" in expression.lower():
+                    expr = expr * 14.5038
+                elif "m3" in expression.lower() and "stb" in expression.lower():
+                    expr = expr * 6.28981
+                elif "celsius" in expression.lower() or "c_to_f" in expression.lower():
+                    expr = (expr * 9 / 5) + 32
+                elif "m" in expression.lower() and "ft" in expression.lower():
+                    expr = expr * 3.28084
+            
+            df = df.withColumn(target_col, expr)
+        
+        # Select only target columns
+        select_cols = ["_row_id"] + [col for col in request.target_columns if col in df.columns]
+        result_df = df.select(*select_cols)
+        
+        result_data = [row.asDict() for row in result_df.collect()]
+        
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        
+        logger.info(f"Spark MAPPINGS complete: {len(result_data)} rows in {exec_time}ms")
+        
+        return SparkMappingResponse(
+            success=True,
+            data=result_data,
+            row_count=len(result_data),
+            execution_time_ms=exec_time,
+            engine="Apache Spark"
+        )
+        
+    except Exception as e:
+        logger.error(f"Spark MAPPINGS failed: {e}")
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        return SparkMappingResponse(
+            success=False,
+            data=[],
+            row_count=0,
+            execution_time_ms=exec_time,
+            errors=[str(e)]
+        )
+
+
+async def duckdb_mapping_operation(request: SparkMappingRequest, start_time: datetime):
+    """Fallback mapping using DuckDB"""
+    if not HAS_DUCKDB:
+        raise HTTPException(status_code=503, detail="No execution engine available")
+    
+    try:
+        conn = duckdb.connect(':memory:')
+        conn.register('data_table', request.data)
+        
+        # Build SELECT expressions
+        select_exprs = ['ROW_NUMBER() OVER () AS _row_id']
+        
+        for target_col in request.target_columns:
+            # Find mapping for this target column
+            mapping = next((m for m in request.mappings 
+                          if m.get("targetColumn", m.get("target")) == target_col), None)
+            
+            if mapping:
+                source_col = mapping.get("sourceColumn", mapping.get("source", ""))
+                expr = f'"{source_col}"'
+                
+                # Apply transformation
+                transform = mapping.get("transformation", {})
+                if isinstance(transform, dict) and transform.get("type") == "unit_conversion":
+                    expression = transform.get("expression", "")
+                    if "bara" in expression.lower() and "psia" in expression.lower():
+                        expr = f'{expr} * 14.5038'
+                    elif "m3" in expression.lower() and "stb" in expression.lower():
+                        expr = f'{expr} * 6.28981'
+                    elif "celsius" in expression.lower() or "c_to_f" in expression.lower():
+                        expr = f'({expr} * 9.0 / 5.0) + 32'
+                
+                select_exprs.append(f'{expr} AS "{target_col}"')
+            else:
+                select_exprs.append(f'NULL AS "{target_col}"')
+        
+        query = f"SELECT {', '.join(select_exprs)} FROM data_table"
+        result_df = conn.execute(query).fetchdf()
+        result_data = result_df.to_dict('records')
+        
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        
+        return SparkMappingResponse(
+            success=True,
+            data=result_data,
+            row_count=len(result_data),
+            execution_time_ms=exec_time,
+            engine="DuckDB"
+        )
+        
+    except Exception as e:
+        logger.error(f"DuckDB MAPPINGS failed: {e}")
+        exec_time = int((datetime.utcnow() - start_time).total_seconds() * 1000)
+        return SparkMappingResponse(
+            success=False,
+            data=[],
+            row_count=0,
+            execution_time_ms=exec_time,
+            errors=[str(e)]
+        )
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)

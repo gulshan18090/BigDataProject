@@ -24,7 +24,15 @@ import {
   detectJoinsViaBackend,
   transformViaBackend,
   JoinDetectionResponse,
-  TransformResponse
+  TransformResponse,
+  performSparkJoin,
+  performSparkCleaning,
+  calculateSparkQualityMetrics,
+  performSparkMappings,
+  SparkJoinRequest,
+  SparkCleaningRequest,
+  SparkQualityMetricsRequest,
+  SparkMappingRequest
 } from './backendService';
 import canonicalSchemasData from '../schemas/canonicalSchemas.json';
 
@@ -1379,6 +1387,33 @@ export class PipelineEngine {
       const rightKeys = joins.map(j => j.rightKey);
       
       console.log(`[Pipeline] COMPOSITE JOIN: ${firstJoin.leftTable}.[${leftKeys.join(', ')}] with ${firstJoin.rightTable}.[${rightKeys.join(', ')}]`);
+      
+      // HIGH PRIORITY: Try Spark JOIN for large datasets
+      const totalJoinSize = mergedData.length * rightData.length;
+      if (totalJoinSize > 10000) {
+        console.log(`[Pipeline] Large join detected (${totalJoinSize} combinations), attempting Spark JOIN...`);
+        
+        const sparkJoinRequest: SparkJoinRequest = {
+          left_table: mergedData,
+          right_table: rightData,
+          join_keys: joins.map(j => ({ left: j.leftKey, right: j.rightKey })),
+          join_type: 'inner',
+          preview_limit: isPreview && previewLimit > 0 ? previewLimit : undefined
+        };
+        
+        try {
+          const sparkResult = await performSparkJoin(sparkJoinRequest);
+          if (sparkResult && sparkResult.success) {
+            console.log(`[Pipeline] ✅ Spark JOIN succeeded: ${sparkResult.row_count} rows in ${sparkResult.execution_time_ms}ms (${sparkResult.engine})`);
+            mergedData = sparkResult.data;
+            continue; // Skip local join processing
+          } else {
+            console.log(`[Pipeline] Spark JOIN not available, falling back to local processing`);
+          }
+        } catch (error) {
+          console.warn(`[Pipeline] Spark JOIN error, falling back to local:`, error);
+        }
+      }
 
       // Build index on right table using COMPOSITE key
       const rightIndex = new Map<string, Record<string, any>[]>();
@@ -1483,7 +1518,40 @@ export class PipelineEngine {
     console.log(`[Pipeline] After joins: ${mergedData.length} rows`);
 
     // Apply mappings and cleaning
-    // For large datasets, try backend
+    // MEDIUM PRIORITY: Try Spark mappings for large datasets
+    if (mergedData.length > 10000 && this.targetSchema && mappings.length > 0) {
+      console.log(`[Pipeline] Large dataset detected (${mergedData.length} rows), attempting Spark MAPPINGS...`);
+      
+      const sparkMappingRequest: SparkMappingRequest = {
+        data: mergedData,
+        mappings: mappings.map(m => {
+          const sourceCol = this.resolveColumnName(m.sourceColumnId) || '';
+          const targetCol = this.resolveTargetColumnName(m.targetColumnId) || '';
+          return {
+            sourceColumn: sourceCol,
+            targetColumn: targetCol,
+            transformation: m.transformation
+          };
+        }).filter(m => m.sourceColumn && m.targetColumn),
+        target_columns: this.targetSchema.columns.map(c => c.name)
+      };
+      
+      try {
+        const sparkResult = await performSparkMappings(sparkMappingRequest);
+        if (sparkResult && sparkResult.success) {
+          console.log(`[Pipeline] ✅ Spark MAPPINGS succeeded: ${sparkResult.row_count} rows in ${sparkResult.execution_time_ms}ms (${sparkResult.engine})`);
+          mergedData = sparkResult.data;
+          this.report.summary.outputRows = mergedData.length;
+          return mergedData; // Skip local processing
+        } else {
+          console.log(`[Pipeline] Spark MAPPINGS not available, falling back to local processing`);
+        }
+      } catch (error) {
+        console.warn(`[Pipeline] Spark MAPPINGS error, falling back to local:`, error);
+      }
+    }
+    
+    // For large datasets, try backend (legacy)
     if (mergedData.length > BACKEND_THRESHOLDS.ROW_THRESHOLD && this.targetSchema) {
       const backendResult = await this.applyMappingsViaBackend(mergedData, mappings, options);
       if (backendResult) {
@@ -1501,6 +1569,57 @@ export class PipelineEngine {
 
     // Apply cleaning
     if (options.autoClean) {
+      // HIGH PRIORITY: Try Spark cleaning for large datasets
+      if (mergedData.length > 10000) {
+        console.log(`[Pipeline] Large dataset detected (${mergedData.length} rows), attempting Spark CLEANING...`);
+        
+        const columnTypes: Record<string, string> = {};
+        if (this.targetSchema) {
+          this.targetSchema.columns.forEach(col => {
+            if (col.type === DataType.NUMBER) columnTypes[col.name] = 'number';
+            else if (col.type === DataType.DATE) columnTypes[col.name] = 'date';
+            else if (col.type === DataType.BOOLEAN) columnTypes[col.name] = 'boolean';
+            else columnTypes[col.name] = 'string';
+          });
+        }
+        
+        const sparkCleaningRequest: SparkCleaningRequest = {
+          data: mergedData,
+          operations: {
+            fillNulls: options.fillNulls || 'none',
+            deduplicateBy: options.deduplicateBy || []
+          },
+          column_types: columnTypes
+        };
+        
+        try {
+          const sparkResult = await performSparkCleaning(sparkCleaningRequest);
+          if (sparkResult && sparkResult.success) {
+            console.log(`[Pipeline] ✅ Spark CLEANING succeeded: ${sparkResult.row_count} rows in ${sparkResult.execution_time_ms}ms (${sparkResult.engine})`);
+            mergedData = sparkResult.data;
+            
+            // Add cleaning actions to report
+            sparkResult.cleaning_actions.forEach(action => {
+              this.report.cleaningActions.push({
+                column: action.column,
+                action: action.action,
+                before: 'N/A',
+                after: 'N/A',
+                rowsAffected: typeof action.rowsAffected === 'number' ? action.rowsAffected : 0
+              });
+            });
+            
+            this.report.summary.outputRows = mergedData.length;
+            return mergedData; // Skip local cleaning
+          } else {
+            console.log(`[Pipeline] Spark CLEANING not available, falling back to local processing`);
+          }
+        } catch (error) {
+          console.warn(`[Pipeline] Spark CLEANING error, falling back to local:`, error);
+        }
+      }
+      
+      // Local cleaning fallback
       mergedData = this.applyCleaningRules(mergedData, options);
     }
 
@@ -1837,7 +1956,7 @@ export class PipelineEngine {
   // STEP 5: CALCULATE QUALITY METRICS
   // ==========================================================================
 
-  calculateQualityMetrics(data: Record<string, any>[], targetSchema?: TableDef): QualityMetrics {
+  async calculateQualityMetrics(data: Record<string, any>[], targetSchema?: TableDef): Promise<QualityMetrics> {
     console.log('[Pipeline] calculateQualityMetrics called with:', {
       rowCount: data.length,
       hasTargetSchema: !!targetSchema,
@@ -1858,22 +1977,52 @@ export class PipelineEngine {
       this.report.qualityMetrics = metrics;
       return metrics;
     }
-
-    // If no target schema, analyze all columns in the data
+    
+    // MEDIUM PRIORITY: Try Spark quality metrics for large datasets
     const schema = targetSchema || this.targetSchema;
     const columnsToCheck = schema 
       ? schema.columns 
       : Object.keys(data[0]).map(name => ({ name, type: DataType.TEXT }));
+    
+    const totalCells = data.length * columnsToCheck.length;
+    if (totalCells > 50000) {
+      console.log(`[Pipeline] Large dataset detected (${totalCells} cells), attempting Spark QUALITY METRICS...`);
+      
+      const sparkMetricsRequest: SparkQualityMetricsRequest = {
+        data: data,
+        target_columns: columnsToCheck.map(c => c.name)
+      };
+      
+      try {
+        const sparkResult = await calculateSparkQualityMetrics(sparkMetricsRequest);
+        if (sparkResult && sparkResult.success) {
+          console.log(`[Pipeline] ✅ Spark QUALITY METRICS succeeded in ${sparkResult.execution_time_ms}ms (${sparkResult.engine})`);
+          const sparkMetrics = {
+            completeness: sparkResult.metrics.completeness,
+            validity: sparkResult.metrics.validity,
+            duplicates: sparkResult.metrics.duplicates,
+            nullsRemaining: sparkResult.metrics.nullsRemaining
+          };
+          this.report.qualityMetrics = sparkMetrics;
+          return sparkMetrics;
+        } else {
+          console.log(`[Pipeline] Spark QUALITY METRICS not available, falling back to local processing`);
+        }
+      } catch (error) {
+        console.warn(`[Pipeline] Spark QUALITY METRICS error, falling back to local:`, error);
+      }
+    }
 
+    // Local processing fallback
     console.log('[Pipeline] Checking', columnsToCheck.length, 'columns across', data.length, 'rows');
 
-    let totalCells = 0;
     let nullCells = 0;
     let validCells = 0;
+    let totalCellsProcessed = 0;
 
     columnsToCheck.forEach(col => {
       data.forEach(row => {
-        totalCells++;
+        totalCellsProcessed++;
         const val = row[col.name];
 
         if (val === null || val === undefined || val === '') {
@@ -1903,8 +2052,8 @@ export class PipelineEngine {
       seen.add(key);
     });
 
-    const completenessValue = totalCells > 0 ? (totalCells - nullCells) / totalCells : 0;
-    const validityValue = (totalCells - nullCells) > 0 ? validCells / (totalCells - nullCells) : 0;
+    const completenessValue = totalCellsProcessed > 0 ? (totalCellsProcessed - nullCells) / totalCellsProcessed : 0;
+    const validityValue = (totalCellsProcessed - nullCells) > 0 ? validCells / (totalCellsProcessed - nullCells) : 0;
 
     metrics.completeness = completenessValue;
     metrics.validity = validityValue;
@@ -1915,7 +2064,7 @@ export class PipelineEngine {
     this.report.qualityMetrics = metrics;
 
     console.log('[Pipeline] ✅ Quality Metrics Calculated:', {
-      totalCells,
+      totalCells: totalCellsProcessed,
       nullCells,
       validCells,
       completeness: Math.round(completenessValue * 100) + '%',
@@ -1954,7 +2103,7 @@ export class PipelineEngine {
       console.log(`[Pipeline] About to calculate quality metrics for ${data.length} rows`);
 
       // Step 5: Quality metrics
-      this.calculateQualityMetrics(data);
+      await this.calculateQualityMetrics(data);
 
       // Calculate overall confidence
       const mappingConfidences = this.report.mappingDecisions.map(m => m.confidence);

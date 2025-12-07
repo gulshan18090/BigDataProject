@@ -567,5 +567,251 @@ export async function runAnalyticsViaBackend(
   }
 }
 
+// ============================================================================
+// SPARK OPERATIONS - High/Medium Priority Processing
+// ============================================================================
+
+export interface SparkJoinRequest {
+  left_table: Record<string, any>[];
+  right_table: Record<string, any>[];
+  join_keys: Array<{ left: string; right: string }>;
+  join_type: 'inner' | 'left' | 'right' | 'outer';
+  preview_limit?: number;
+}
+
+export interface SparkJoinResponse {
+  success: boolean;
+  data: Record<string, any>[];
+  row_count: number;
+  execution_time_ms: number;
+  engine: string;
+  errors: string[];
+}
+
+export interface SparkCleaningRequest {
+  data: Record<string, any>[];
+  operations: {
+    fillNulls?: 'none' | 'zero' | 'mean';
+    deduplicateBy?: string[];
+  };
+  column_types: Record<string, string>;
+}
+
+export interface SparkCleaningResponse {
+  success: boolean;
+  data: Record<string, any>[];
+  row_count: number;
+  cleaning_actions: Array<{ column: string; action: string; rowsAffected: number | string }>;
+  execution_time_ms: number;
+  engine: string;
+  errors: string[];
+}
+
+export interface SparkQualityMetricsRequest {
+  data: Record<string, any>[];
+  target_columns: string[];
+}
+
+export interface SparkQualityMetricsResponse {
+  success: boolean;
+  metrics: {
+    completeness: number;
+    validity: number;
+    duplicates: number;
+    nullsRemaining: number;
+    totalCells: number;
+    totalRows: number;
+    totalColumns: number;
+  };
+  execution_time_ms: number;
+  engine: string;
+  errors: string[];
+}
+
+export interface SparkMappingRequest {
+  data: Record<string, any>[];
+  mappings: Array<{
+    sourceColumn: string;
+    targetColumn: string;
+    transformation?: { type: string; expression?: string };
+  }>;
+  target_columns: string[];
+}
+
+export interface SparkMappingResponse {
+  success: boolean;
+  data: Record<string, any>[];
+  row_count: number;
+  execution_time_ms: number;
+  engine: string;
+  errors: string[];
+}
+
+/**
+ * Perform JOIN operations using Spark (HIGH PRIORITY)
+ * Use for datasets > 10K rows or composite keys
+ */
+export async function performSparkJoin(request: SparkJoinRequest): Promise<SparkJoinResponse | null> {
+  const useBackend = await shouldUseBackend();
+  
+  if (!useBackend) {
+    console.log('[BackendService] Backend not available for Spark JOIN');
+    return null;
+  }
+  
+  // Only use Spark for large datasets
+  const totalRows = request.left_table.length * request.right_table.length;
+  if (totalRows < 10000) {
+    console.log('[BackendService] Dataset too small for Spark JOIN, use local processing');
+    return null;
+  }
+  
+  console.log(`[BackendService] Performing Spark JOIN: ${request.left_table.length} × ${request.right_table.length} rows`);
+  
+  try {
+    const response = await fetch(`${BACKEND_CONFIG.INGESTION_API}/api/spark/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request)
+    });
+    
+    if (response.ok) {
+      const result: SparkJoinResponse = await response.json();
+      console.log(`[BackendService] Spark JOIN complete: ${result.row_count} rows in ${result.execution_time_ms}ms (${result.engine})`);
+      return result;
+    } else {
+      console.error('[BackendService] Spark JOIN failed:', await response.text());
+      return null;
+    }
+  } catch (error) {
+    console.error('[BackendService] Spark JOIN error:', error);
+    return null;
+  }
+}
+
+/**
+ * Perform data cleaning using Spark (HIGH PRIORITY)
+ * Use for datasets > 10K rows
+ */
+export async function performSparkCleaning(request: SparkCleaningRequest): Promise<SparkCleaningResponse | null> {
+  const useBackend = await shouldUseBackend();
+  
+  if (!useBackend) {
+    console.log('[BackendService] Backend not available for Spark CLEANING');
+    return null;
+  }
+  
+  // Only use Spark for large datasets
+  if (request.data.length < 10000) {
+    console.log('[BackendService] Dataset too small for Spark CLEANING, use local processing');
+    return null;
+  }
+  
+  console.log(`[BackendService] Performing Spark CLEANING: ${request.data.length} rows`);
+  
+  try {
+    const response = await fetch(`${BACKEND_CONFIG.INGESTION_API}/api/spark/clean`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request)
+    });
+    
+    if (response.ok) {
+      const result: SparkCleaningResponse = await response.json();
+      console.log(`[BackendService] Spark CLEANING complete: ${result.row_count} rows in ${result.execution_time_ms}ms (${result.engine})`);
+      return result;
+    } else {
+      console.error('[BackendService] Spark CLEANING failed:', await response.text());
+      return null;
+    }
+  } catch (error) {
+    console.error('[BackendService] Spark CLEANING error:', error);
+    return null;
+  }
+}
+
+/**
+ * Calculate quality metrics using Spark (MEDIUM PRIORITY)
+ * Use for datasets > 50K cells
+ */
+export async function calculateSparkQualityMetrics(request: SparkQualityMetricsRequest): Promise<SparkQualityMetricsResponse | null> {
+  const useBackend = await shouldUseBackend();
+  
+  if (!useBackend) {
+    console.log('[BackendService] Backend not available for Spark QUALITY METRICS');
+    return null;
+  }
+  
+  // Only use Spark for large datasets
+  const totalCells = request.data.length * request.target_columns.length;
+  if (totalCells < 50000) {
+    console.log('[BackendService] Dataset too small for Spark QUALITY METRICS, use local processing');
+    return null;
+  }
+  
+  console.log(`[BackendService] Calculating Spark QUALITY METRICS: ${totalCells} cells`);
+  
+  try {
+    const response = await fetch(`${BACKEND_CONFIG.INGESTION_API}/api/spark/quality-metrics`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request)
+    });
+    
+    if (response.ok) {
+      const result: SparkQualityMetricsResponse = await response.json();
+      console.log(`[BackendService] Spark QUALITY METRICS complete in ${result.execution_time_ms}ms (${result.engine})`);
+      return result;
+    } else {
+      console.error('[BackendService] Spark QUALITY METRICS failed:', await response.text());
+      return null;
+    }
+  } catch (error) {
+    console.error('[BackendService] Spark QUALITY METRICS error:', error);
+    return null;
+  }
+}
+
+/**
+ * Apply mappings using Spark (MEDIUM PRIORITY)
+ * Use for datasets > 10K rows
+ */
+export async function performSparkMappings(request: SparkMappingRequest): Promise<SparkMappingResponse | null> {
+  const useBackend = await shouldUseBackend();
+  
+  if (!useBackend) {
+    console.log('[BackendService] Backend not available for Spark MAPPINGS');
+    return null;
+  }
+  
+  // Only use Spark for large datasets
+  if (request.data.length < 10000) {
+    console.log('[BackendService] Dataset too small for Spark MAPPINGS, use local processing');
+    return null;
+  }
+  
+  console.log(`[BackendService] Performing Spark MAPPINGS: ${request.data.length} rows`);
+  
+  try {
+    const response = await fetch(`${BACKEND_CONFIG.INGESTION_API}/api/spark/mappings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request)
+    });
+    
+    if (response.ok) {
+      const result: SparkMappingResponse = await response.json();
+      console.log(`[BackendService] Spark MAPPINGS complete: ${result.row_count} rows in ${result.execution_time_ms}ms (${result.engine})`);
+      return result;
+    } else {
+      console.error('[BackendService] Spark MAPPINGS failed:', await response.text());
+      return null;
+    }
+  } catch (error) {
+    console.error('[BackendService] Spark MAPPINGS error:', error);
+    return null;
+  }
+}
+
 // Export config for UI
 export const backendConfig = BACKEND_CONFIG;
